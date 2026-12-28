@@ -1,0 +1,11 @@
+{
+  "id": "terminals",
+  "name": "Terminals",
+  "description": "Interactive terminals in the right panel, one tab per shell, opened in the folder of the current thread.",
+  "icon": "terminal",
+  "host": "host.ts",
+  "permissions": [
+    "ui.slots",
+    "threads.events"
+  ]
+}

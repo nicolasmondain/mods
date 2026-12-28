@@ -1,0 +1,11 @@
+/*
+ * n8n's own theme, unchanged, except that the Terminals mod fills the right panel like Scripts does.
+ * Werk draws a margin and a rounded border around every mod panel; a mod can't remove them itself.
+ */
+[data-mod-slot='panel:terminals:terminals'] {
+  padding: 0;
+}
+[data-mod-slot='panel:terminals:terminals'] > iframe {
+  border: 0;
+  border-radius: 0;
+}

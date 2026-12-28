@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="vendor/xterm.css">
+<link rel="stylesheet" href="vendor/inter.css">
+<style>
+/* Same values as Werk's own PanelHeader, PanelAction, PanelSubTabs and PanelEmpty. */
+:root{--hover:rgb(255 255 255 / 10%)}
+:root[data-color-mode=light]{--hover:rgb(0 0 0 / 4.5%)}
+html,body{height:100%;overflow:hidden}
+body{display:flex;flex-direction:column;font-family:'Inter Variable',var(--font-sans);line-height:1.5}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--color-ink);outline-offset:1px}
+#head{flex:none;padding:0 12px;border-bottom:1px solid var(--color-hairline-soft)}
+#bar{display:flex;align-items:center;justify-content:space-between;height:40px}
+#bar b{font-size:13px;font-weight:600;color:var(--color-ink)}
+#add{display:grid;place-items:center;width:28px;height:28px;margin-right:-4px;border-radius:var(--radius-xs,4px);color:var(--color-muted-soft)}
+#add:hover{background:var(--hover);color:var(--color-ink)}
+#tabs{display:flex;gap:20px;overflow-x:auto;scrollbar-width:none}
+#tabs:empty{display:none}
+.tab{position:relative;display:flex;align-items:center;gap:6px;flex:none;padding:2px 0 8px;font-size:12px;font-weight:500;color:var(--color-muted-soft);transition:color .15s}
+.tab:hover,.tab.on{color:var(--color-ink)}
+.tab.on::after{content:'';position:absolute;inset:auto 0 0;height:2px;border-radius:9px;background:var(--color-ink)}
+.tab.exited .name{text-decoration:line-through}
+.name{max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.name:focus-visible,.close:focus-visible{outline-offset:-2px}
+.close{display:grid;place-items:center;width:16px;height:16px;border-radius:var(--radius-xs,4px);color:var(--color-muted-soft)}
+.close:hover{background:var(--hover);color:var(--color-ink)}
+#screen{flex:1;min-height:0;position:relative}
+.term{position:absolute;inset:8px 4px 4px 12px}
+.term[hidden],#empty[hidden]{display:none}
+#empty{display:flex;flex-direction:column;align-items:center;padding:48px 24px;text-align:center}
+#empty p{margin:0;font-size:12px;font-weight:500;color:var(--color-ink)}
+#empty #where{margin-top:4px;font-size:11px;font-weight:400;line-height:1.625;color:var(--color-muted-soft)}
+#first{margin-top:12px;padding:4px 10px;border-radius:var(--radius-xs,4px);background:var(--color-selected);font-size:11.5px;font-weight:500;color:var(--color-ink)}
+#first:hover{background:var(--hover)}
+#error{flex:none;padding:8px 14px;font-size:11px;color:var(--color-error-ink)}
+#error:empty{display:none}
+</style>
+</head>
+<body>
+<div id="head"><div id="bar"><b>Terminals</b><button id="add" aria-label="New terminal" title="New terminal"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div><div id="tabs" role="tablist" aria-label="Open terminals"></div></div>
+<div id="error" role="alert"></div>
+<div id="screen"><div id="empty" hidden><p>No terminals yet</p><p id="where"></p><button id="first">New terminal</button></div></div>
+<script src="vendor/xterm.js"></script>
+<script src="vendor/addon-fit.js"></script>
+<script src="vendor/addon-web-links.js"></script>
+<script src="vendor/addon-unicode11.js"></script>
+<script>
+(() => {
+  const mod = window.n8nWerkMod, $ = id => document.getElementById(id);
+  const place = {threadId: mod.context.threadId, workspacePath: mod.context.workspacePath};
+  const views = new Map();
+  let active = null, shown = '', opening = false;
+
+  const fail = e => { $('error').textContent = e ? String(e.message || e) : ''; };
+  const rpc = (method, payload) => mod.rpc(method, payload);
+
+  // xterm only reads plain colors; the app's tokens can be oklch or color-mix, so a canvas pixel converts them.
+  const pixel = Object.assign(document.createElement('canvas'), {width: 1, height: 1}).getContext('2d', {willReadFrequently: true});
+  const probe = document.body.appendChild(document.createElement('i'));
+  probe.hidden = true;
+  function color(name) {
+    probe.style.color = 'var(' + name + ')';
+    pixel.clearRect(0, 0, 1, 1);
+    pixel.fillStyle = getComputedStyle(probe).color;
+    pixel.fillRect(0, 0, 1, 1);
+    return '#' + [...pixel.getImageData(0, 0, 1, 1).data].slice(0, 3).map(n => n.toString(16).padStart(2, '0')).join('');
+  }
+  const NAMES = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'];
+  const ANSI = {
+    dark: ['#3b3b3b', '#f47067', '#6bc46d', '#daaa3f', '#6cb6ff', '#dcbdfb', '#76e3ea', '#d0d0d0', '#808080', '#ff938a', '#8ddb8c', '#f0c75e', '#96d0ff', '#eedcff', '#b3f0ff', '#ffffff'],
+    light: ['#24292f', '#cf222e', '#116329', '#7d4e00', '#0969da', '#8250df', '#1b7c83', '#6e7781', '#57606a', '#a40e26', '#1a7f37', '#633c01', '#218bff', '#a475f9', '#3192aa', '#8c959f'],
+  };
+  function theme() {
+    const background = color('--color-canvas'), foreground = color('--color-ink');
+    const t = {background, foreground, cursor: foreground, cursorAccent: background, selectionBackground: foreground + '40'};
+    const list = ANSI[document.documentElement.dataset.colorMode === 'light' ? 'light' : 'dark'];
+    list.forEach((c, i) => { const n = NAMES[i % 8]; t[i < 8 ? n : 'bright' + n[0].toUpperCase() + n.slice(1)] = c; });
+    return t;
+  }
+  new MutationObserver(() => { const t = theme(); for (const v of views.values()) v.term.options.theme = t; })
+    .observe(document.documentElement, {attributes: true, attributeFilter: ['style', 'data-color-mode']});
+
+  function view(id) {
+    if (views.has(id)) return views.get(id);
+    const el = $('screen').appendChild(Object.assign(document.createElement('div'), {className: 'term'}));
+    const term = new Terminal({allowProposedApi: true, cursorBlink: true, fontSize: 12, lineHeight: 1.2, scrollback: 5000, minimumContrastRatio: 4.5,
+      fontFamily: '"SF Mono", Menlo, Monaco, Consolas, "DejaVu Sans Mono", monospace', theme: theme()});
+    const v = {el, term, fit: new FitAddon.FitAddon(), end: -1, early: [], replaying: true, typed: '', sending: false, size: ''};
+    views.set(id, v);
+    term.loadAddon(v.fit);
+    term.loadAddon(new Unicode11Addon.Unicode11Addon());
+    term.unicode.activeVersion = '11';
+    term.loadAddon(new WebLinksAddon.WebLinksAddon((_, url) => rpc('link', {url}).catch(fail)));
+    term.open(el);
+
+    // One write at a time, so fast typing can't arrive out of order.
+    const send = async () => {
+      if (v.sending) return;
+      v.sending = true;
+      try { while (v.typed) { const data = v.typed; v.typed = ''; await rpc('write', {id, data}); } }
+      catch (e) { fail(e); }
+      v.sending = false;
+    };
+    // While old output is replayed, xterm answers the queries in it again: those must not reach the shell.
+    const input = data => { if (!v.replaying) { v.typed += data; void send(); } };
+    term.onData(input);
+    term.onBinary(input);
+
+    rpc('snapshot', {id}).then(s => {
+      if (!s) return;
+      v.end = s.end;
+      term.write(s.data, () => { v.replaying = false; });
+      for (const d of v.early) print(v, d);
+      v.early = [];
+      v.ready = true;
+      fit();
+    }).catch(fail);
+    return v;
+  }
+
+  function print(v, d) {
+    if (d.end <= v.end) return;
+    v.end = d.end;
+    v.term.write(d.data);
+  }
+
+  function fit() {
+    const v = views.get(active);
+    if (!v || !v.ready || !v.el.clientWidth || !v.el.clientHeight) return;
+    v.fit.fit();
+    const {cols, rows} = v.term, size = cols + 'x' + rows;
+    if (size === v.size) return;
+    v.size = size;
+    rpc('resize', {id: active, cols, rows}).catch(fail);
+  }
+  new ResizeObserver(() => requestAnimationFrame(fit)).observe($('screen'));
+
+  function select(id, focus) {
+    active = id;
+    if (id) view(id);
+    for (const [k, v] of views) v.el.hidden = k !== id;
+    fit();
+    if (id && focus) views.get(id).term.focus();
+  }
+
+  function draw(list) {
+    const key = JSON.stringify([list, active]);
+    if (key === shown) return;
+    shown = key;
+    const focused = document.activeElement?.dataset?.key;
+    $('tabs').replaceChildren(...list.map((s, i) => {
+      const tab = document.createElement('div');
+      tab.className = 'tab' + (s.id === active ? ' on' : '') + (s.exited ? ' exited' : '');
+      const label = s.title + (list.filter(o => o.title === s.title).length > 1 ? ' ' + (i + 1) : '');
+      const name = Object.assign(document.createElement('button'), {className: 'name', textContent: label, title: label});
+      name.setAttribute('role', 'tab');
+      name.setAttribute('aria-selected', String(s.id === active));
+      name.dataset.key = s.id;
+      name.tabIndex = s.id === active ? 0 : -1;
+      name.onkeydown = e => {
+        const to = {ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: list.length - 1}[e.key];
+        if (to === undefined) return;
+        e.preventDefault();
+        const next = list.at(to % list.length).id;
+        select(next, false);
+        draw(list);
+        $('tabs').querySelector('[data-key="' + next + '"]').focus();
+      };
+      name.onclick = () => { select(s.id, true); draw(list); };
+      const x = Object.assign(document.createElement('button'), {className: 'close', title: 'Close terminal',
+        innerHTML: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>'});
+      x.setAttribute('aria-label', 'Close ' + label);
+      x.dataset.key = 'x' + s.id;
+      x.onclick = () => rpc('close', {id: s.id}).then(refresh).catch(fail);
+      tab.append(name, x);
+      return tab;
+    }));
+    if (focused) $('tabs').querySelector('[data-key="' + focused + '"]')?.focus();
+  }
+
+  let seq = 0;
+  async function refresh() {
+    const n = ++seq;
+    const {cwd, shells} = await rpc('list', place);
+    if (n !== seq) return;
+    const ids = shells.map(s => s.id);
+    const lost = active && !ids.includes(active);
+    for (const [id, v] of views) if (!ids.includes(id)) { v.term.dispose(); v.el.remove(); views.delete(id); }
+    if (!active || lost) select(ids.at(-1) ?? null, lost);
+    $('empty').hidden = ids.length > 0;
+    $('where').textContent = 'Open a shell in ' + cwd.split(/[\\/]/).pop() + '.';
+    draw(shells);
+  }
+
+  async function add() {
+    if (opening) return;
+    opening = true;
+    try { fail(''); const {id} = await rpc('open', place); select(id, true); await refresh(); }
+    catch (e) { fail(e); }
+    opening = false;
+  }
+  $('add').onclick = $('first').onclick = add;
+
+  mod.onEvent((event, d) => {
+    if (event === 'changed') return void refresh().catch(fail);
+    const v = event === 'data' && views.get(d.id);
+    if (v) v.ready ? print(v, d) : v.early.push(d);
+  });
+  // Tab names follow the running command.
+  setInterval(() => { if (!document.hidden && active) refresh().catch(() => {}); }, 2000);
+  refresh().catch(fail);
+})();
+</script>
+</body>
+</html>
