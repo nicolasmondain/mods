@@ -8,6 +8,7 @@ A mod is a folder with a `mod.json` and a `host.ts`. There is nothing to build o
 
 | Mod | What it does |
 | --- | --- |
+| [GitHub reviews](mods/github-reviews) | Read, check and send the pull request reviews you give. Interface in French. |
 | [Terminals](mods/terminals) | Interactive terminals in the right panel, opened in the folder of the current thread. |
 
 ## Icon packs
