@@ -2,6 +2,8 @@
 
 Interactive terminals in the right panel of n8n Werk, one tab per shell.
 
+<img src="screenshot.png" width="520" alt="The Terminals panel with one zsh tab open, showing the output of an echo command">
+
 ## Use it
 
 - Open the **Terminals** icon in the right panel, then press **+** to start a shell.
