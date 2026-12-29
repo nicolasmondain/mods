@@ -633,8 +633,9 @@ function apercu() {
     close();
     const r = await agir('envoyer', {final: review.final, decision: review.decision, head: pr.headRefOid, attendu: review.comments.map(c => ({id: c.id, body: c.body}))}, 'Review sent.');
     if (r?.envoyee) {
-      void charger();
-      void ouvrir(cible());
+      S.prs = S.prs.filter(p => cle(p) !== cle(pr));
+      dessinerPrs();
+      if (S.cle === cle(pr)) void ouvrir(pr);
     }
   }, {style: 'werk-btn-primary'});
   const veil = h('div', {class: 'werk-modal-backdrop', onclick: e => e.target === veil && close(), onkeydown: e => {

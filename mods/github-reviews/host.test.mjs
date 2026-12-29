@@ -16,13 +16,17 @@ function ecrire(path, content, mode) {
   writeFileSync(join(home, path), typeof content === 'string' ? content : JSON.stringify(content), {mode});
 }
 
-// The fake `gh` gives the first reply whose `si` words are all in the question.
+// The fake `gh` gives the first reply whose `si` words are all in the question, once its `apres` file is there.
 ecrire('.local/bin/gh', `#!${process.execPath}
 let question = '';
 process.stdin.on('data', d => (question += d)).on('end', () => {
   const replies = JSON.parse(require('node:fs').readFileSync(${JSON.stringify(join(home, 'gh.json'))}, 'utf8'));
   const found = replies.find(r => r.si.every(w => question.includes(w)));
-  process.stdout.write(JSON.stringify(found ? {data: found.data, errors: found.errors} : {errors: [{message: 'No reply for ' + question}]}));
+  const repondre = () => {
+    if (found?.apres && !require('node:fs').existsSync(found.apres)) return setTimeout(repondre, 10);
+    process.stdout.write(JSON.stringify(found ? {data: found.data, errors: found.errors} : {errors: [{message: 'No reply for ' + question}]}));
+  };
+  repondre();
 });
 `, 0o755);
 const MOI = {si: ['viewer{login}'], data: {viewer: {login: 'me'}}};
@@ -44,9 +48,10 @@ function demarrer() {
   return {rpc, attendre: name => once(bus, name)};
 }
 
-const pr = (number, mine = []) => ({
+/** `demande`: the review GitHub still expects from me, null once it is sent. */
+const pr = (number, mine = [], demande = {requestedReviewer: {login: 'me'}}) => ({
   number, title: `PR ${number}`, url: `https://github.com/acme/app/pull/${number}`, updatedAt: `2026-01-0${number}T00:00:00Z`, additions: 1, deletions: 0,
-  changedFiles: 1, headRefOid: 'abc', repository: {nameWithOwner: 'acme/app'}, author: {login: 'ana'}, mine: {nodes: mine},
+  changedFiles: 1, headRefOid: 'abc', repository: {nameWithOwner: 'acme/app'}, author: {login: 'ana'}, mine: {nodes: mine}, viewerLatestReviewRequest: demande,
 });
 const ENVOYEE = {state: 'COMMENTED', submittedAt: '2026-01-20T00:00:00Z', comments: {totalCount: 0}};
 
@@ -65,11 +70,52 @@ analyse(7, {comments: [{path: 'a.ts', line: 1, body: 'issue (blocking): x'}]});
 test('a review is ready to send when it waits on GitHub or when the bot prepared it', async () => {
   github({si: ['search(', 'submittedAt'], data: {
     req: {nodes: [pr(1), pr(2), pr(3), pr(4, [ENVOYEE]), pr(7)]},
-    mine: {nodes: [pr(4, [ENVOYEE]), pr(5, [{state: 'PENDING', submittedAt: null, comments: {totalCount: 2}}]), pr(6, [ENVOYEE])]},
+    mine: {nodes: [pr(4, [ENVOYEE]), pr(5, [{state: 'PENDING', submittedAt: null, comments: {totalCount: 2}}]), pr(6, [ENVOYEE], null)]},
   }});
   const {ok, erreur, prs} = await demarrer().rpc.liste({});
   assert.ok(ok, erreur);
   assert.deepEqual(Object.fromEntries(prs.map(p => [p.number, p.status])), {1: 'encours', 2: 'demandee', 3: 'demandee', 4: 'demandee', 5: 'encours', 7: 'encours'});
+});
+
+const ENVOI = [
+  {si: ['addPullRequestReview('], data: {addPullRequestReview: {clientMutationId: null}}},
+  {si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(2), id: 'PR_2', state: 'OPEN'}}}},
+];
+const envoyer = (app, decision) => app.rpc.envoyer({repo: 'acme/app', number: 2, head: 'abc', attendu: [], decision, final: 'Fine.'});
+const numeros = async lecture => (await lecture).prs.map(p => p.number);
+
+for (const decision of ['COMMENT', 'REQUEST_CHANGES', 'APPROVE'])
+  test(`a review sent with ${decision} takes its PR out of the list at once, even if the search of GitHub is late`, async () => {
+    const app = demarrer();
+    github({si: ['search('], data: {req: {nodes: [pr(2), pr(3)]}, mine: {nodes: []}}});
+    assert.deepEqual(await numeros(app.rpc.liste({})), [3, 2]);
+    const faite = pr(2, [ENVOYEE], null);
+    github(...ENVOI, {si: ['search('], data: {req: {nodes: [faite, pr(3)]}, mine: {nodes: [faite]}}});
+    const {envoyee, erreur} = await envoyer(app, decision);
+    assert.ok(envoyee, erreur);
+    assert.deepEqual(await numeros(app.rpc.liste({cache: true})), [3]);
+    assert.deepEqual(await numeros(app.rpc.liste({})), [3]);
+  });
+
+test('a list being read while a review is sent does not bring its PR back', async () => {
+  const parti = join(home, 'parti');
+  github(...ENVOI, {si: ['search('], apres: parti, data: {req: {nodes: [pr(2), pr(3)]}, mine: {nodes: []}}});
+  const app = demarrer();
+  const lecture = app.rpc.liste({});
+  assert.ok((await envoyer(app, 'COMMENT')).envoyee);
+  writeFileSync(parti, '');
+  assert.deepEqual(await numeros(lecture), [3]);
+});
+
+test('a review sent on github.com takes its PR out of the list too, even if the search of GitHub is late', async () => {
+  const faite = pr(6, [ENVOYEE], null);
+  github({si: ['search('], data: {req: {nodes: [faite, pr(3)]}, mine: {nodes: [faite]}}});
+  assert.deepEqual(await numeros(demarrer().rpc.liste({})), [3]);
+});
+
+test('a PR comes back when its review is requested again', async () => {
+  github({si: ['search('], data: {req: {nodes: [pr(6, [ENVOYEE])]}, mine: {nodes: [pr(6, [ENVOYEE])]}}});
+  assert.deepEqual(await numeros(demarrer().rpc.liste({})), [6]);
 });
 
 test('a text prepared with nothing to comment on is the final text', async () => {

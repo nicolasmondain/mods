@@ -142,7 +142,7 @@ function prepared(l: Locale | undefined, reviews: any[]) {
 
 // --- GitHub ----------------------------------------------------------------------------------------------------------
 
-const ROW = `number title url updatedAt additions deletions changedFiles headRefOid repository{nameWithOwner} author{login}
+const ROW = `number title url updatedAt additions deletions changedFiles headRefOid repository{nameWithOwner} author{login} viewerLatestReviewRequest{id}
   mine:reviews(last:20,author:$me){nodes{state submittedAt comments{totalCount}}}`;
 
 /** The open PRs, created less than a month ago, where my review is still to write or to send. */
@@ -156,14 +156,14 @@ async function fetchList() {
     {me: await me()},
     true,
   );
-  const requested = new Set((d.req?.nodes ?? []).filter(Boolean).map((p: any) => p.url));
   const all = new Map<string, any>();
   for (const p of [...(d.req?.nodes ?? []), ...(d.mine?.nodes ?? [])]) if (p?.url) all.set(p.url, p);
   const local = locales();
   const prs = [];
   for (const p of all.values()) {
     const pending = p.mine.nodes.find((n: any) => n.state === 'PENDING');
-    if (!pending && !requested.has(p.url)) continue; // review already sent, and not requested again
+    // The search can be several seconds late: only the PR itself says if my review is still expected.
+    if (!pending && !p.viewerLatestReviewRequest) continue;
     const l = local.get(`${p.repository.nameWithOwner}#${p.number}`);
     const bot = prepared(l, p.mine.nodes);
     const status = pending || bot?.texte || bot?.comments.length ? 'encours' : 'demandee';
@@ -451,10 +451,17 @@ export default {
         }
       });
 
+    const envoyees = new Map<string, number>(); // PR → when I sent its review
+    /** Saves the list without the PRs I reviewed less than a minute ago: an answer of GitHub can be older than the review. */
+    const garder = (prs: any[]) => {
+      const l = {prs: prs.filter(p => (envoyees.get(`${p.repo}#${p.number}`) ?? 0) < Date.now() - 60_000)};
+      ctx.storage.set('liste', l);
+      return l;
+    };
     let loading: Promise<any> | null = null;
     const refresh = () =>
       (loading ??= fetchList()
-        .then(l => (ctx.storage.set('liste', l), l))
+        .then(l => garder(l.prs))
         .finally(() => (loading = null)));
     handle('liste', async p => (p?.cache ? {prs: ctx.storage.get('liste')?.prs ?? [], vue: ctx.storage.get('vue') ?? {}} : refresh()));
     handle('vue', p => {
@@ -589,6 +596,8 @@ export default {
       if (pending) await gql('mutation($id:ID!,$e:PullRequestReviewEvent!,$b:String){submitPullRequestReview(input:{pullRequestReviewId:$id,event:$e,body:$b}){clientMutationId}}', {id: pending.id, e: p.decision, b: final});
       else await gql('mutation($id:ID!,$e:PullRequestReviewEvent!,$b:String,$c:GitObjectID!){addPullRequestReview(input:{pullRequestId:$id,event:$e,body:$b,commitOID:$c}){clientMutationId}}', {id: pr.id, e: p.decision, b: final, c: pr.headRefOid});
       ctx.storage.delete(`pr:${r.key}`);
+      envoyees.set(r.key, Date.now());
+      garder(ctx.storage.get('liste')?.prs ?? []);
       ctx.log.info('review sent', r.key, p.decision);
       return {envoyee: true};
     });
