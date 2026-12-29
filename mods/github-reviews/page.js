@@ -785,7 +785,7 @@ async function agir(method, payload, done) {
   if (S.d) {
     dessiner(garde());
     const id = payload.id ?? `b${payload.brouillon}`;
-    for (const k of [place, `modifier:${id}`, `onglet-${S.onglet}`]) if (document.activeElement !== document.body || viser($('detail'), k)) break;
+    for (const k of [place, S.fenetre && 'final', `modifier:${id}`, `onglet-${S.onglet}`]) if (document.activeElement !== document.body || viser($('detail'), k)) break;
   }
   return r;
 }
