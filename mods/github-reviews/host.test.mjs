@@ -63,10 +63,10 @@ const COMMENT = {path: 'a.ts', line: 1, body: 'issue (blocking): x'};
 const ENVOYEE = {state: 'COMMENTED', submittedAt: '2026-01-20T00:00:00Z', comments: {totalCount: 0}};
 const AVANT = {...ENVOYEE, submittedAt: '2026-01-05T00:00:00Z'};
 
-/** What the bot leaves on this computer for a PR, on 10 January. `state` is `pending` once it has put the comments on GitHub. */
-function analyse(number, {body = '', comments = [], state = 'none'} = {}) {
-  const dir = `.adorno/runs/review-requested-20260110T000000-1-1/pr-${number}`;
-  ecrire(`${dir}/analysis.json`, {repo: 'acme/app', number, headSha: 'abc', analyzedAt: '2026-01-10T00:00:00Z', review: {state}, draftBody: body || undefined});
+/** What the bot leaves on this computer for a PR, on a day of January. `state` is `pending` once it has put the comments on GitHub. */
+function analyse(number, {body = '', comments = [], state = 'none', jour = 10} = {}) {
+  const dir = `.adorno/runs/review-requested-202601${jour}T000000-1-1/pr-${number}`;
+  ecrire(`${dir}/analysis.json`, {repo: 'acme/app', number, headSha: 'abc', analyzedAt: `2026-01-${jour}T00:00:00Z`, review: {state}, draftBody: body || undefined});
   ecrire(`${dir}/review-final.json`, {body, comments});
 }
 
@@ -172,6 +172,38 @@ test('a draft set aside is no longer ready to send, one moved to the final text 
   assert.equal(await apres('versTexte', {brouillons: [0]}), 'encours');
 });
 
+test('the final text I saved wins, but an emptied one only until the bot prepares another review', async t => {
+  github({si: ['search('], data: {req: {nodes: [pr(6)]}, mine: {nodes: []}}}, {si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(6), id: 'PR_6', state: 'OPEN'}}}});
+  const {rpc} = demarrer();
+  const cible = {repo: 'acme/app', number: 6};
+  const lire = async () => [(await rpc.liste({})).prs[0].status, (await rpc.pr(cible)).review.final.trim()];
+  const jour = n => t.mock.timers.setTime(Date.parse(`2026-01-${n}`));
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-01-10')});
+  assert.deepEqual(await lire(), ['demandee', '']); // nothing prepared yet
+  analyse(6, {body: 'Looks good to me.'});
+  assert.deepEqual(await lire(), ['encours', 'Looks good to me.']);
+  jour(11);
+  await rpc.brouillon({...cible, final: 'My own words.'});
+  analyse(6, {body: 'Read again.', jour: 12});
+  assert.deepEqual(await lire(), ['encours', 'My own words.']);
+  jour(13);
+  await rpc.brouillon({...cible, final: '\n'}); // emptied, but for a line break
+  assert.deepEqual(await lire(), ['demandee', '']);
+  analyse(6, {body: 'Read a third time.', comments: [COMMENT], jour: 14});
+  assert.deepEqual(await lire(), ['encours', 'Read a third time.']);
+  jour(15);
+  await rpc.supprimer({...cible, brouillon: 0}); // this saves something else than the text
+  assert.deepEqual(await lire(), ['encours', 'Read a third time.']);
+});
+
+test('an analysis without a date is ignored, and the list still works', async () => {
+  ecrire('.adorno/runs/review-requested-20260110T000000-1-1/pr-5/analysis.json', {repo: 'acme/app', number: 5, headSha: 'abc', draftBody: 'Without a date.'});
+  github({si: ['search('], data: {req: {nodes: [pr(1), pr(5)]}, mine: {nodes: []}}});
+  const {ok, erreur, prs} = await demarrer().rpc.liste({});
+  assert.ok(ok, erreur);
+  assert.deepEqual(prs.map(p => [p.number, p.status]), [[5, 'demandee'], [1, 'encours']]);
+});
+
 test('the comments already in my pending review on GitHub are not offered again as drafts', async () => {
   const attente = {id: 'R_9', state: 'PENDING', submittedAt: null, url: '', body: 'One point inline.', comments: {nodes: [{...COMMENT, id: 'C_1', originalLine: 1, outdated: false, diffHunk: '', url: '', replyTo: null}]}};
   github({si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(9, [attente]), id: 'PR_9', state: 'OPEN'}}}});
@@ -247,19 +279,20 @@ test('an organization that refuses keeps its last known squads, and is asked aga
 test('an organization that GitHub hides keeps its last known squads until it answers again', async () => {
   const app = demarrer();
   const lire = async (...nodes) => {
-    github(orgs(...nodes), ...ACME);
+    github(orgs(...nodes), ...GLOBEX, ...ACME);
     await app.rpc.gens({relire: true});
     await app.attendre('gens');
     return app.rpc.gens({cache: true});
   };
-  const connu = await lire({login: 'acme'});
-  assert.ok(connu.equipes.length && connu.personnes.length);
-  const cache = await lire(null);
+  const connu = await lire({login: 'acme'}, {login: 'globex'});
+  assert.deepEqual([connu.equipes.length, connu.personnes.length], [3, 3]);
+  const cache = await lire({login: 'acme'}, null);
   assert.deepEqual([cache.equipes, cache.personnes], [connu.equipes, connu.personnes]);
   assert.deepEqual(cache.erreurs, ['GitHub hides 1 of your organizations from gh.']);
   assert.equal((await app.rpc.gens({})).lecture, true); // asked again at the next opening, not a day later
   await app.attendre('gens');
-  assert.deepEqual((await lire({login: 'acme'})).erreurs, []);
+  assert.deepEqual((await lire({login: 'acme'}, {login: 'globex'})).erreurs, []);
+  assert.deepEqual((await lire({login: 'acme'})).equipes.map(e => e.cle), ['acme/squad-data', 'acme/web']); // I left the other one
 });
 
 test('after a Refresh that failed, the next opening asks GitHub again', async () => {
