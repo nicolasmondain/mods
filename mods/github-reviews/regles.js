@@ -100,11 +100,11 @@
     const known = new Set(gens.personnes.map(p => p.login));
     const outside = [...count.keys()].filter(l => !known.has(l)).map(login => ({login})); // bots, contributors of other organizations
     const match = list => list
-      .filter(x => !choix.includes(x.id) && words.every(w => plat(`${x.nom} ${x.detail}`).includes(w)))
+      .filter(x => !choix.includes(x.id) && words.every(w => plat(`${x.nom} ${x.id}`).includes(w)))
       .sort((a, b) => !!b.prs - !!a.prs || a.nom.localeCompare(b.nom));
     return [
-      ...match(gens.equipes.map(e => ({id: e.cle, nom: e.nom, detail: e.cle, prs: total(e.membres)}))),
-      ...match([...gens.personnes, ...outside].map(p => ({id: p.login, nom: p.nom || p.login, detail: p.login, prs: total([p.login])}))),
+      ...match(gens.equipes.map(e => ({id: e.cle, nom: e.nom, prs: total(e.membres)}))),
+      ...match([...gens.personnes, ...outside].map(p => ({id: p.login, nom: p.nom || p.login, prs: total([p.login])}))),
     ];
   }
 

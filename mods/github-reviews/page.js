@@ -4,8 +4,8 @@ const R = Regles;
 const $ = id => document.getElementById(id);
 const STATUTS = {encours: 'Draft to send', demandee: 'To review'};
 const FILTRES = {tout: 'All', ...STATUTS};
-const GROUPES = {statut: 'By status', depot: 'By project'};
-const DECISIONS = {COMMENT: 'Comment', REQUEST_CHANGES: 'Request changes', APPROVE: 'Approved'};
+const GROUPES = {statut: 'By status', depot: 'By repo'};
+const DECISIONS = {COMMENT: 'Comment', REQUEST_CHANGES: 'Request changes', APPROVE: 'Approve'};
 const ETATS = {APPROVED: ['Approved', 'good'], CHANGES_REQUESTED: ['Changes requested', 'bad'], COMMENTED: ['Commented', ''], DISMISSED: ['Dismissed', ''], PENDING: ['Pending', 'warn']};
 
 const S = {prs: [], groupe: 'statut', filtre: 'tout', replies: new Set(), choix: [], gens: {personnes: [], equipes: [], erreurs: [], lecture: true}, cherche: '', chargement: false, erreur: '', cle: null, d: null, onglet: 'commentaires', vue: 'conversation', fichiers: null, occupe: false};
@@ -28,7 +28,7 @@ const lien = (url, ...kids) => (/^https:\/\//.test(url ?? '') ? h('a', {href: ur
 const lienIcone = url => /^https:\/\//.test(url ?? '') && h('a', {class: 'icone', href: url, title: 'Open on GitHub', 'aria-label': 'Open on GitHub'}, h('werk-icon', {name: 'external-link', size: '14'}));
 const badge = (text, tone) => h('span', {class: `werk-badge${tone ? ` werk-badge-${tone}` : ''}`}, text);
 const bouton = (text, onclick, {style = '', ...props} = {}) => h('button', {type: 'button', class: `werk-btn ${style}`, onclick, disabled: S.occupe, ...props}, text);
-const s = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
+const s = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const quand = iso => {
   const min = Math.round((Date.now() - new Date(iso)) / 60000);
   if (min < 1) return 'just now';
@@ -53,6 +53,13 @@ function confirmer(text, sure, action, props) {
     }, 4000);
   }, props);
   return b;
+}
+
+/** Redraws a box, and gives the focus back to the element with the same `data-cle`. */
+function redessiner(box, ...kids) {
+  const key = box.contains(document.activeElement) && document.activeElement.dataset.cle;
+  box.replaceChildren(...kids);
+  if (key) [...box.querySelectorAll('[data-cle]')].find(e => e.dataset.cle === key)?.focus({preventScroll: true});
 }
 
 let fade;
@@ -197,7 +204,7 @@ function groupe(name, list) {
     if (e.target.open) S.replies.delete(name);
     else S.replies.add(name);
     garderVue();
-  }}, h('summary', null, h('werk-icon', {name: 'chevron-right', size: '14'}), h('span', {class: 'grow'}, name), h('span', null, String(list.length))), list.map(carte));
+  }}, h('summary', {'data-cle': name}, h('werk-icon', {name: 'chevron-right', size: '14'}), h('span', {class: 'grow'}, name), h('span', null, String(list.length))), list.map(carte));
 }
 
 function dessinerPrs() {
@@ -213,7 +220,7 @@ function dessinerPrs() {
   }
   const box = document.querySelector('.prs');
   const top = box.scrollTop;
-  box.replaceChildren(
+  redessiner(box,
     ...(S.erreur ? [h('div', {class: 'note erreur'}, S.erreur)] : []),
     ...[...groups].filter(([, l]) => l.length).map(([name, l]) => groupe(name, l)),
     ...(kept.length ? [] : [h('div', {class: 'werk-empty'}, S.chargement ? 'Loading from GitHub…' : S.prs.length ? 'No matching reviews.' : 'No reviews for now.')]),
@@ -234,17 +241,18 @@ async function chargerGens(p) {
     S.gens = {...S.gens, erreurs: [e.message], lecture: false};
   }
   suivreGens();
-  dessinerPrs();
+  if (S.choix.length) dessinerPrs(); // without a choice, the squads change nothing in the list
 }
 
 /** The field that suggests squads and people, then the chosen ones, each with a button to remove it. */
 function champGens() {
   let list = [];
   let at = 0;
-  const rows = h('div', {role: 'listbox', id: 'gens', 'aria-label': 'Squads and people'});
+  const rows = h('div', {role: 'listbox', id: 'gens', tabindex: '-1', 'aria-label': 'Squads and people'});
   const notes = h('div', {role: 'status', class: 'muted'});
   const box = h('div', {class: 'gens', hidden: true, onmousedown: e => e.preventDefault()}, rows, notes); // a click leaves the focus in the field
   const chips = h('div', {class: 'puces', role: 'group', 'aria-label': 'Chosen squads and people'});
+  const dit = h('div', {role: 'status', class: 'lu'}); // heard by a screen reader, not seen
 
   const marquer = i => {
     at = i;
@@ -257,7 +265,7 @@ function champGens() {
   const option = x => {
     const n = list.indexOf(x);
     return h('div', {role: 'option', id: `gens-${n}`, onclick: () => choisir(x.id), onmousemove: () => n !== at && marquer(n)},
-      h('b', null, x.nom), h('span', {class: 'muted grow'}, x.detail !== x.nom && x.detail), x.prs > 0 && h('span', {class: 'muted'}, s(x.prs, 'PR')));
+      h('b', null, x.nom), h('span', {class: 'muted grow'}, x.id !== x.nom && x.id), x.prs > 0 && h('span', {class: 'muted'}, s(x.prs, 'PR')));
   };
   /** Opens the suggestions, or redraws them. `garde`: the one to leave highlighted if it is still there. */
   const montrer = garde => {
@@ -282,20 +290,21 @@ function champGens() {
     input.removeAttribute('aria-activedescendant');
   };
 
-  const poser = ids => {
+  const poser = (ids, fait) => {
     S.choix = ids;
     garderVue();
     suivreGens();
     dessinerPrs();
+    dit.textContent = `${fait}. ${s(document.querySelectorAll('.pr').length, 'PR')} in the list.`;
   };
   const choisir = id => {
     input.value = '';
     fermer();
-    poser([...S.choix, id]);
+    poser([...S.choix, id], `${nomDe(id)} added`);
   };
   const retirer = id => {
     input.focus();
-    poser(S.choix.filter(x => x !== id));
+    poser(S.choix.filter(x => x !== id), `${nomDe(id)} removed`);
   };
 
   const touche = e => {
@@ -314,7 +323,7 @@ function champGens() {
     } else if (e.key === 'Escape') {
       if (box.hidden) input.value = '';
       fermer();
-    } else if (e.key === 'Backspace' && !input.value && S.choix.length) retirer(S.choix.at(-1));
+    } else if (e.key === 'Backspace' && !e.repeat && !input.value && S.choix.length) retirer(S.choix.at(-1));
   };
   const input = h('input', {
     class: 'werk-input', type: 'text', role: 'combobox', placeholder: 'Squad or person', 'aria-label': 'Filter by squad or person', 'aria-autocomplete': 'list',
@@ -323,11 +332,11 @@ function champGens() {
   });
 
   suivreGens = () => {
-    chips.replaceChildren(...S.choix.map(id => h('span', {class: 'werk-badge', title: id}, h('span', null, nomDe(id)), h('button', {type: 'button', 'aria-label': `Remove ${nomDe(id)}`, onclick: () => retirer(id)}, h('werk-icon', {name: 'x', size: '12'})))));
+    redessiner(chips, ...S.choix.map(id => h('span', {class: 'werk-badge', title: id}, h('span', null, nomDe(id)), h('button', {type: 'button', 'data-cle': id, 'aria-label': `Remove ${nomDe(id)}`, onclick: () => retirer(id)}, h('werk-icon', {name: 'x', size: '12'})))));
     if (!box.hidden) montrer(list[at]?.id);
   };
   suivreGens();
-  return [h('div', {class: 'choisir'}, input, box), chips];
+  return [h('div', {class: 'choisir'}, input, box, dit), chips];
 }
 
 function dessinerListe() {
@@ -400,7 +409,7 @@ function dessiner() {
   box.replaceChildren(
     h('div', {class: 'entete'},
       h('h2', null, pr.title, ' ', h('span', {class: 'muted'}, `#${pr.number}`)),
-      h('div', {class: 'row'}, badge(etat, ton), h('span', {class: 'muted'}, `${pr.author?.login ?? 'ghost'} · ${pr.repo}`), lien(pr.url, 'Open on GitHub'), h('span', {class: 'grow'}), bouton('Reload', () => ouvrir(cible()), {style: 'werk-btn-sm'})),
+      h('div', {class: 'row'}, badge(etat, ton), h('span', {class: 'muted'}, `${pr.author?.login ?? 'ghost'} · ${pr.repo}`), lien(pr.url, 'View on GitHub'), h('span', {class: 'grow'}), bouton('Reload', () => ouvrir(cible()), {style: 'werk-btn-sm'})),
       h('div', {class: 'onglets', role: 'tablist'}, Object.entries(tabs).map(([k, n]) => h('button', {type: 'button', class: 'onglet', role: 'tab', 'data-onglet': k, 'aria-selected': String(S.onglet === k), onclick: () => ((S.onglet = k), dessiner(), (box.scrollTop = 0))}, n)))),
     h('div', {class: 'corps', role: 'tabpanel'}, {pr: vuePr, analyse: vueAnalyse, commentaires: vueCommentaires}[S.onglet]()));
   box.scrollTop = top;
@@ -451,7 +460,7 @@ const commits = pr => h('div', {class: 'bulle', style: 'margin-top:16px'}, [...p
 const echec = c => ['FAILURE', 'ERROR', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED'].includes(c.conclusion ?? c.state);
 function controles(checks) {
   if (!checks.length) return h('div', {class: 'werk-empty'}, 'No checks on the latest commit.');
-  const tone = c => (echec(c) ? ['Failed', 'bad'] : (c.conclusion ?? c.state) === 'SUCCESS' ? ['Passed', 'good'] : ['SKIPPED', 'NEUTRAL', 'CANCELLED'].includes(c.conclusion) ? ['Skipped', ''] : ['In progress', 'warn']);
+  const tone = c => (echec(c) ? ['Failed', 'bad'] : (c.conclusion ?? c.state) === 'SUCCESS' ? ['Passed', 'good'] : ['SKIPPED', 'NEUTRAL', 'CANCELLED'].includes(c.conclusion) ? ['Ignored', ''] : ['In progress', 'warn']);
   return h('div', {class: 'bulle', style: 'margin-top:16px'}, [...checks].sort((a, b) => echec(b) - echec(a)).map(c => h('div', {class: 'ligne'}, badge(...tone(c)), h('span', {class: 'grow'}, c.name ?? c.context), lien(c.detailsUrl ?? c.targetUrl, 'Details'))));
 }
 
@@ -599,8 +608,8 @@ function carteCommentaire(c, genre) {
     const ok = c.reponse || l.blocking;
     tag.replaceChildren(c.reponse ? badge('Reply') : etiquette(area.value));
     state.textContent = dirty ? 'Edited, not on GitHub yet' : '';
-    alert.replaceChildren(...(ok || genre === 'envoye' ? [] : [h('div', {class: 'note alerte row'}, h('span', {class: 'grow'}, 'Non-blocking: it belongs in the final text.'),
-      bouton('Move to the final text', () => versTexte(genre === 'brouillon' ? {brouillons: [c.idx]} : {ids: [c.id]}), {style: 'werk-btn-sm', disabled: S.occupe || dirty, title: dirty ? 'Update the comment first' : null}),
+    alert.replaceChildren(...(ok || genre === 'envoye' ? [] : [h('div', {class: 'note alerte row'}, h('span', {class: 'grow'}, 'Non-blocking comments go in the final text, cut to their first sentence.'),
+      bouton('Move to the final text', () => versTexte(genre === 'brouillon' ? {brouillons: [c.idx]} : {ids: [c.id]}), {style: 'werk-btn-sm', disabled: S.occupe || dirty, title: dirty ? 'Update or undo your edit first' : null}),
       bouton('Make blocking', rendre, {style: 'werk-btn-sm'}))]));
     const off = S.occupe || !area.value.trim();
     if (genre === 'attente')
@@ -649,10 +658,10 @@ function vueFinale() {
   const {review, pr} = S.d;
   const stop = h('div');
   const send = bouton('Send the review', apercu, {style: 'werk-btn-primary', 'data-action': 'envoyer'});
-  const save = bouton('Update the text', () => agir('texte', {final: review.final}, review.pending ? 'Text updated in your pending review.' : 'Text saved in Werk.'));
+  const save = bouton('Update the text', () => agir('texte', {final: review.final}, review.pending && review.final.trim() ? 'Text updated in your pending review.' : 'Text saved in Werk.'));
   const check = () => {
     const list = R.obstacles({comments: review.comments, decision: review.decision, final: review.final, mienne: pr.mienne, etat: pr.state});
-    if (modifie()) list.push('An edited comment has not been updated yet.');
+    if (modifie()) list.push('An edited comment is not on GitHub yet.');
     stop.replaceChildren(...(list.length ? [h('div', {class: 'note'}, h('b', null, 'Before sending'), h('ul', {style: 'margin:4px 0 0;padding-left:18px'}, list.map(t => h('li', null, t))))] : []));
     send.disabled = S.occupe || list.length > 0;
     save.disabled = S.occupe || review.final === review.origine;

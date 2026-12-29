@@ -29,7 +29,7 @@ test('etiqueter replaces the prefix without touching the text', () => {
 
 test('concis fits on one line and closes its backticks', () => {
   assert.equal(R.concis(c('nitpick (non-blocking): `a.b` is copied from the conf. Second sentence.')), '- `a.ts:3`: `a.b` is copied from the conf.');
-  const long = R.concis(c('issue (non-blocking): ' + 'one '.repeat(40) + '`' + 'x y '.repeat(40) + '`'));
+  const long = R.concis(c('issue (non-blocking): ' + 'one\n'.repeat(40) + '`' + 'x y '.repeat(40) + '`'));
   assert.ok(long.length < 210 && !long.includes('\n'));
   assert.equal((long.match(/`/g) ?? []).length % 2, 0);
 });
@@ -45,8 +45,8 @@ test('the Non-blocking list is created once, then completed without duplicates',
 test('nothing goes out while a rule is not met', () => {
   const ok = {comments: [c('issue (blocking): x')], decision: 'REQUEST_CHANGES', final: 't', etat: 'OPEN'};
   assert.deepEqual(R.obstacles(ok), []);
-  assert.equal(R.obstacles({...ok, comments: [c('issue (non-blocking): x')]}).length, 1);
-  assert.equal(R.obstacles({...ok, comments: [c('issue (blocking): x', {valide: false})]}).length, 1);
+  assert.deepEqual(R.obstacles({...ok, comments: [c('issue (non-blocking): x'), c('x')]}), ['2 non-blocking comments to move to the final text, make blocking or delete.']);
+  assert.deepEqual(R.obstacles({...ok, comments: [c('issue (blocking): x', {valide: false})]}), ['1 comment not marked as ready yet.']);
   assert.equal(R.obstacles({...ok, decision: 'APPROVE'}).length, 1);
   assert.equal(R.obstacles({...ok, decision: undefined}).length, 1);
   assert.equal(R.obstacles({...ok, final: ' '}).length, 1);
@@ -80,7 +80,7 @@ test('suggests squads then people, the ones with PRs first, by name or login', (
   assert.deepEqual(ids('diaz'), ['ana']);
   assert.deepEqual(ids('CY'), ['cy']);
   assert.deepEqual(ids('', ['bo', 'acme/devs']), ['acme/squad-data', 'dependabot', 'ana', 'cy']);
-  assert.deepEqual(R.suggestions(GENS, PRS, [], 'squad'), [{id: 'acme/squad-data', nom: 'Squad data', detail: 'acme/squad-data', prs: 2}]);
+  assert.deepEqual(R.suggestions(GENS, PRS, [], 'squad'), [{id: 'acme/squad-data', nom: 'Squad data', prs: 2}]);
 });
 
 test('choices add up, and a squad stands for its members', () => {
