@@ -1,7 +1,7 @@
 {
   "id": "github-reviews",
-  "name": "GitHub : reviews (données)",
-  "description": "Les reviews que tu donnes : la PR, son analyse, tes commentaires bloquants et le texte final, à relire et envoyer.",
+  "name": "GitHub: reviews (given)",
+  "description": "The reviews you give: the PR, its analysis, your blocking comments and the final text, to check and send.",
   "icon": "git-pull-request",
   "host": "host.ts",
   "permissions": ["ui.slots", "network"]

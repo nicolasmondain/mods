@@ -2,15 +2,15 @@
 const mod = window.n8nWerkMod;
 const R = Regles;
 const $ = id => document.getElementById(id);
-const STATUTS = {encours: 'En cours', demandee: 'Demandées'};
-const FILTRES = {tout: 'Toutes', ...STATUTS};
-const GROUPES = {statut: 'Par statut', depot: 'Par projet'};
-const DECISIONS = {COMMENT: 'Commentaire', REQUEST_CHANGES: 'Request changes', APPROVE: 'Approved'};
-const ETATS = {APPROVED: ['Approuvée', 'good'], CHANGES_REQUESTED: ['Changements demandés', 'bad'], COMMENTED: ['Commentée', ''], DISMISSED: ['Écartée', ''], PENDING: ['En attente', 'warn']};
+const STATUTS = {encours: 'In progress', demandee: 'Requested'};
+const FILTRES = {tout: 'All', ...STATUTS};
+const GROUPES = {statut: 'By status', depot: 'By project'};
+const DECISIONS = {COMMENT: 'Comment', REQUEST_CHANGES: 'Request changes', APPROVE: 'Approved'};
+const ETATS = {APPROVED: ['Approved', 'good'], CHANGES_REQUESTED: ['Changes requested', 'bad'], COMMENTED: ['Commented', ''], DISMISSED: ['Dismissed', ''], PENDING: ['Pending', 'warn']};
 
 const S = {prs: [], groupe: 'statut', filtre: 'tout', replies: new Set(), cherche: '', chargement: false, erreur: '', cle: null, d: null, onglet: 'commentaires', vue: 'conversation', fichiers: null, occupe: false};
 
-// --- Petits outils ---------------------------------------------------------------------------------------------------
+// --- Small helpers ---------------------------------------------------------------------------------------------------
 
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
@@ -30,14 +30,14 @@ const bouton = (text, onclick, {style = '', ...props} = {}) => h('button', {type
 const s = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 const quand = iso => {
   const min = Math.round((Date.now() - new Date(iso)) / 60000);
-  if (min < 1) return "à l'instant";
-  if (min < 60) return `il y a ${min} min`;
-  if (min < 1440) return `il y a ${Math.round(min / 60)} h`;
-  if (min < 43200) return `il y a ${Math.round(min / 1440)} j`;
-  return new Date(iso).toLocaleDateString('fr-FR', {day: 'numeric', month: 'short', year: 'numeric'});
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  if (min < 1440) return `${Math.round(min / 60)} h ago`;
+  if (min < 43200) return `${Math.round(min / 1440)} d ago`;
+  return new Date(iso).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'});
 };
 
-/** Un bouton qui demande un second clic. */
+/** A button that asks for a second click. */
 function confirmer(text, sure, action, props) {
   let armed = 0;
   const b = bouton(text, () => {
@@ -65,7 +65,7 @@ function dire(text, bad) {
 
 async function rpc(method, payload) {
   const r = await mod.rpc(method, payload);
-  if (!r?.ok) throw new Error(r?.erreur ?? 'Pas de réponse du mod.');
+  if (!r?.ok) throw new Error(r?.erreur ?? 'No response from the mod.');
   return r;
 }
 
@@ -74,20 +74,20 @@ function image(el, url) {
   if (!images.has(url)) images.set(url, rpc('image', {url}).then(r => r.data));
   images.get(url).then(d => (el.src = d), () => {
     images.delete(url);
-    if (!el.classList.contains('avatar')) el.replaceWith(lien(url, el.alt || "Voir l'image"));
+    if (!el.classList.contains('avatar')) el.replaceWith(lien(url, el.alt || 'View the image'));
   });
   return el;
 }
 const avatar = who => (who?.avatarUrl ? image(h('img', {class: 'avatar', alt: ''}), who.avatarUrl) : h('span', {class: 'avatar'}));
 
-/** Le HTML rendu par GitHub, encore filtré : il vient de texte écrit par d'autres et la page peut écrire sur GitHub. */
+/** The HTML rendered by GitHub, filtered again: it comes from text written by others, and this page can write to GitHub. */
 function md(html) {
   const doc = new DOMParser().parseFromString(html ?? '', 'text/html');
   doc.querySelectorAll('script,style,iframe,object,embed,form,link,meta,base,button,template').forEach(e => e.remove());
   for (const v of doc.querySelectorAll('video')) {
     const a = doc.createElement('a');
     a.href = v.getAttribute('src') ?? v.querySelector('source')?.getAttribute('src') ?? '';
-    a.textContent = 'Voir la vidéo';
+    a.textContent = 'Watch the video';
     v.replaceWith(a);
   }
   const pics = [];
@@ -105,12 +105,12 @@ function md(html) {
   }
   const out = h('div', {class: 'md'});
   out.append(...doc.body.childNodes);
-  if (!out.textContent.trim() && !pics.length) out.append(h('span', {class: 'muted'}, 'Pas de description.'));
+  if (!out.textContent.trim() && !pics.length) out.append(h('span', {class: 'muted'}, 'No description.'));
   for (const [e, url] of pics) image(e, url);
   return out;
 }
 
-/** Texte simple où seuls les `backticks` sont mis en forme. */
+/** Plain text where only `backticks` are formatted. */
 const simple = text => String(text ?? '').split(/(`[^`\n]+`)/).map(p => (/^`.+`$/.test(p) ? h('code', null, p.slice(1, -1)) : p));
 
 function diff(patch, {fin, cible, fils = []} = {}) {
@@ -125,7 +125,7 @@ function diff(patch, {fin, cible, fils = []} = {}) {
   return h('div', {class: 'diff'}, h('table', null, body));
 }
 
-// --- Liste -------------------------------------------------------------------------------------------------------------
+// --- List -------------------------------------------------------------------------------------------------------------
 
 const cle = p => `${p.repo}#${p.number}`;
 
@@ -135,14 +135,14 @@ function carte(p) {
     h('small', null, `${S.groupe === 'depot' ? '' : `${p.repo.split('/')[1]} `}#${p.number}`, h('span', null, p.author), h('span', null, quand(p.updatedAt))),
     h('small', null,
       S.groupe === 'depot' && badge(STATUTS[p.status], p.status === 'encours' ? 'warn' : ''),
-      p.comments > 0 && badge(s(p.comments, 'commentaire')),
-      p.analysee && badge(p.analyseAJour ? 'Analysée' : 'Analyse ancienne'),
+      p.comments > 0 && badge(s(p.comments, 'comment')),
+      p.analysee && badge(p.analyseAJour ? 'Analyzed' : 'Outdated analysis'),
       h('span', {class: 'plus'}, `+${p.additions}`), h('span', {class: 'moins'}, `-${p.deletions}`)));
 }
 
 const garderVue = () => rpc('vue', {filtre: S.filtre, groupe: S.groupe, replies: [...S.replies]}).catch(() => {});
 
-/** Un groupe repliable. Une recherche ouvre tous les groupes, sans changer ceux que l'utilisateur a repliés. */
+/** A collapsible group. A search opens every group, without changing the ones the user collapsed. */
 function groupe(name, list) {
   return h('details', {class: 'groupe', open: !!S.cherche || !S.replies.has(name), ontoggle: e => {
     if (S.cherche || e.target.open !== S.replies.has(name)) return;
@@ -167,7 +167,7 @@ function dessinerPrs() {
   box.replaceChildren(
     ...(S.erreur ? [h('div', {class: 'note erreur'}, S.erreur)] : []),
     ...[...groups].filter(([, l]) => l.length).map(([name, l]) => groupe(name, l)),
-    ...(kept.length ? [] : [h('div', {class: 'werk-empty'}, S.chargement ? 'Lecture de GitHub…' : S.prs.length ? 'Aucune review ne correspond.' : 'Aucune review pour le moment.')]),
+    ...(kept.length ? [] : [h('div', {class: 'werk-empty'}, S.chargement ? 'Loading from GitHub…' : S.prs.length ? 'No matching reviews.' : 'No reviews for now.')]),
   );
   box.scrollTop = top;
 }
@@ -180,19 +180,19 @@ function dessinerListe() {
   }}, Object.entries(items).map(([k, n]) => h('option', {value: k, selected: S[key] === k}, n)));
   $('liste').replaceChildren(
     h('div', {class: 'outils'},
-      h('div', {class: 'row'}, h('h1', {class: 'grow'}, 'Reviews données'), bouton('Actualiser', () => charger(), {style: 'werk-btn-sm', id: 'actualiser'})),
-      h('input', {class: 'werk-input', type: 'search', placeholder: 'Titre, dépôt, auteur, numéro', 'aria-label': 'Chercher une PR', value: S.cherche, oninput: e => ((S.cherche = e.target.value), dessinerPrs())}),
-      h('div', {class: 'filtres'}, choix('filtre', FILTRES, 'Filtrer par statut'), choix('groupe', GROUPES, 'Regrouper'))),
+      h('div', {class: 'row'}, h('h1', {class: 'grow'}, 'Reviews given'), bouton('Refresh', () => charger(), {style: 'werk-btn-sm', id: 'actualiser'})),
+      h('input', {class: 'werk-input', type: 'search', placeholder: 'Title, repo, author, number', 'aria-label': 'Search for a PR', value: S.cherche, oninput: e => ((S.cherche = e.target.value), dessinerPrs())}),
+      h('div', {class: 'filtres'}, choix('filtre', FILTRES, 'Filter by status'), choix('groupe', GROUPES, 'Group by'))),
     h('div', {class: 'prs'}));
   dessinerPrs();
 }
 
-/** Ne redessine que les PR : une saisie ou une liste déroulante ouverte survit à l'actualisation. */
+/** Only redraws the PRs: text being typed or an open dropdown survives a refresh. */
 async function charger() {
   const etat = on => {
     S.chargement = on;
     $('actualiser').disabled = on;
-    $('actualiser').textContent = on ? 'Lecture…' : 'Actualiser';
+    $('actualiser').textContent = on ? 'Loading…' : 'Refresh';
     dessinerPrs();
   };
   S.erreur = '';
@@ -205,7 +205,7 @@ async function charger() {
   etat(false);
 }
 
-// --- Une PR --------------------------------------------------------------------------------------------------------------
+// --- One PR --------------------------------------------------------------------------------------------------------------
 
 const cible = () => ({repo: S.d.pr.repo, number: S.d.pr.number});
 const modifie = () => Object.keys(S.d?.review.edits ?? {}).length;
@@ -218,7 +218,7 @@ async function ouvrir(p) {
   S.fichiers = null;
   S.vue = 'conversation';
   dessinerPrs();
-  $('detail').replaceChildren(h('div', {class: 'corps'}, h('p', {class: 'muted'}, `Lecture de ${key}…`)));
+  $('detail').replaceChildren(h('div', {class: 'corps'}, h('p', {class: 'muted'}, `Loading ${key}…`)));
   try {
     const r = await rpc('pr', {repo: p.repo, number: p.number});
     if (S.cle !== key) return;
@@ -227,37 +227,37 @@ async function ouvrir(p) {
     dessiner();
     $('detail').scrollTop = 0;
   } catch (e) {
-    if (S.cle === key) $('detail').replaceChildren(h('div', {class: 'corps'}, h('div', {class: 'note erreur'}, e.message), h('p', {style: 'margin-top:12px'}, bouton('Réessayer', () => ouvrir(p)))));
+    if (S.cle === key) $('detail').replaceChildren(h('div', {class: 'corps'}, h('div', {class: 'note erreur'}, e.message), h('p', {style: 'margin-top:12px'}, bouton('Retry', () => ouvrir(p)))));
   }
 }
 
 function dessiner() {
   const {pr, review} = S.d;
   const count = review.comments.length + review.brouillons.length;
-  const tabs = {pr: 'PR', analyse: 'Analyse', commentaires: `Commentaires${count ? ` (${count})` : ''}`};
-  const [etat, ton] = pr.isDraft ? ['Draft', ''] : {OPEN: ['Ouverte', 'good'], MERGED: ['Mergée', ''], CLOSED: ['Fermée', 'bad']}[pr.state];
+  const tabs = {pr: 'PR', analyse: 'Analysis', commentaires: `Comments${count ? ` (${count})` : ''}`};
+  const [etat, ton] = pr.isDraft ? ['Draft', ''] : {OPEN: ['Open', 'good'], MERGED: ['Merged', ''], CLOSED: ['Closed', 'bad']}[pr.state];
   const box = $('detail');
   const top = box.scrollTop;
   box.replaceChildren(
     h('div', {class: 'entete'},
       h('h2', null, pr.title, ' ', h('span', {class: 'muted'}, `#${pr.number}`)),
-      h('div', {class: 'row'}, badge(etat, ton), h('span', {class: 'muted'}, `${pr.author?.login ?? 'ghost'} · ${pr.repo}`), lien(pr.url, 'Ouvrir sur GitHub'), h('span', {class: 'grow'}), bouton('Recharger', () => ouvrir(cible()), {style: 'werk-btn-sm'})),
+      h('div', {class: 'row'}, badge(etat, ton), h('span', {class: 'muted'}, `${pr.author?.login ?? 'ghost'} · ${pr.repo}`), lien(pr.url, 'Open on GitHub'), h('span', {class: 'grow'}), bouton('Reload', () => ouvrir(cible()), {style: 'werk-btn-sm'})),
       h('div', {class: 'onglets', role: 'tablist'}, Object.entries(tabs).map(([k, n]) => h('button', {type: 'button', class: 'onglet', role: 'tab', 'data-onglet': k, 'aria-selected': String(S.onglet === k), onclick: () => ((S.onglet = k), dessiner(), (box.scrollTop = 0))}, n)))),
     h('div', {class: 'corps', role: 'tabpanel'}, {pr: vuePr, analyse: vueAnalyse, commentaires: vueCommentaires}[S.onglet]()));
   box.scrollTop = top;
 }
 
-// --- Onglet PR, comme sur GitHub -----------------------------------------------------------------------------------------
+// --- PR tab, like on GitHub -----------------------------------------------------------------------------------------
 
-const entete = (who, text, url, ...more) => h('header', null, avatar(who), h('b', null, who?.login ?? 'ghost'), h('span', {class: 'muted'}, text), ...more, h('span', {class: 'grow'}), url && lien(url, 'Lien'));
+const entete = (who, text, url, ...more) => h('header', null, avatar(who), h('b', null, who?.login ?? 'ghost'), h('span', {class: 'muted'}, text), ...more, h('span', {class: 'grow'}), url && lien(url, 'Link'));
 
 function fil(t, extrait = true) {
   const [first, ...rest] = t.comments.nodes;
   if (!first) return h('div');
   const inner = h('div', null,
     extrait && first.diffHunk && diff(first.diffHunk, {fin: 6}),
-    [first, ...rest].map(c => h('div', {class: 'reponse'}, h('div', {class: 'row', style: 'margin-bottom:6px'}, avatar(c.author), h('b', null, c.author?.login ?? 'ghost'), h('span', {class: 'muted'}, quand(c.createdAt)), c.state === 'PENDING' && badge('En attente', 'warn'), lien(c.url, 'Lien')), md(c.bodyHTML))));
-  const title = [h('span', {class: 'grow'}, `${t.path}${t.line ? `:${t.line}` : ''}`), t.isResolved && badge('Résolu', 'good'), t.isOutdated && badge('Ancien code')];
+    [first, ...rest].map(c => h('div', {class: 'reponse'}, h('div', {class: 'row', style: 'margin-bottom:6px'}, avatar(c.author), h('b', null, c.author?.login ?? 'ghost'), h('span', {class: 'muted'}, quand(c.createdAt)), c.state === 'PENDING' && badge('Pending', 'warn'), lien(c.url, 'Link')), md(c.bodyHTML))));
+  const title = [h('span', {class: 'grow'}, `${t.path}${t.line ? `:${t.line}` : ''}`), t.isResolved && badge('Resolved', 'good'), t.isOutdated && badge('Outdated')];
   return h('details', {class: 'fichier', style: 'margin:0', open: !t.isResolved}, h('summary', null, title), inner);
 }
 
@@ -266,7 +266,7 @@ function vuePr() {
   const checks = pr.tip.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? [];
   const vues = {conversation: 'Conversation', commits: `Commits ${pr.commits.totalCount}`, checks: `Checks ${checks.length}`, fichiers: `Files changed ${pr.changedFiles}`};
   return h('div', null,
-    h('p', {class: 'muted', style: 'margin-bottom:12px'}, h('b', null, pr.author?.login ?? 'ghost'), ` : ${s(pr.commits.totalCount, 'commit')} de `, h('code', null, pr.headRefName), ' vers ', h('code', null, pr.baseRefName), ' · ', h('span', {class: 'plus'}, `+${pr.additions}`), ' ', h('span', {class: 'moins'}, `-${pr.deletions}`)),
+    h('p', {class: 'muted', style: 'margin-bottom:12px'}, h('b', null, pr.author?.login ?? 'ghost'), `: ${s(pr.commits.totalCount, 'commit')} from `, h('code', null, pr.headRefName), ' into ', h('code', null, pr.baseRefName), ' · ', h('span', {class: 'plus'}, `+${pr.additions}`), ' ', h('span', {class: 'moins'}, `-${pr.deletions}`)),
     h('div', {class: 'werk-tabs'}, Object.entries(vues).map(([k, n]) => h('button', {type: 'button', class: `werk-tab${S.vue === k ? ' active' : ''}`, 'data-vue': k, 'aria-pressed': String(S.vue === k), onclick: () => ((S.vue = k), dessiner())}, n))),
     {conversation: () => conversation(pr, checks), commits: () => commits(pr), checks: () => controles(checks), fichiers: () => fichiers(pr)}[S.vue]());
 }
@@ -281,19 +281,19 @@ function conversation(pr, checks) {
   return h('div', {class: 'gh'},
     h('div', {class: 'fil'}, h('article', {class: 'bulle'}, entete(pr.author, quand(pr.createdAt), pr.url), md(pr.bodyHTML)), events.map(([, make]) => make())),
     h('div', {class: 'cote'},
-      h('div', null, h('h3', null, 'Reviewers'), pr.latestReviews.nodes.length ? pr.latestReviews.nodes.map(r => h('div', {class: 'row', style: 'margin-bottom:4px'}, r.author?.login ?? 'ghost', badge(...ETATS[r.state]))) : h('span', {class: 'muted'}, 'Aucune review envoyée')),
-      h('div', null, h('h3', null, 'Checks'), checks.length ? (bad ? badge(s(bad, 'échec'), 'bad') : badge('Aucun échec', 'good')) : h('span', {class: 'muted'}, 'Aucun check')),
-      h('div', null, h('h3', null, 'Merge'), pr.mergeable === 'CONFLICTING' ? badge('Conflits', 'bad') : pr.mergeable === 'MERGEABLE' ? badge('Sans conflit', 'good') : h('span', {class: 'muted'}, 'Inconnu')),
-      h('div', null, h('h3', null, 'Labels'), pr.labels.nodes.length ? h('div', {class: 'row'}, pr.labels.nodes.map(l => badge(l.name))) : h('span', {class: 'muted'}, 'Aucun'))));
+      h('div', null, h('h3', null, 'Reviewers'), pr.latestReviews.nodes.length ? pr.latestReviews.nodes.map(r => h('div', {class: 'row', style: 'margin-bottom:4px'}, r.author?.login ?? 'ghost', badge(...ETATS[r.state]))) : h('span', {class: 'muted'}, 'No reviews submitted')),
+      h('div', null, h('h3', null, 'Checks'), checks.length ? (bad ? badge(s(bad, 'failure'), 'bad') : badge('No failures', 'good')) : h('span', {class: 'muted'}, 'No checks')),
+      h('div', null, h('h3', null, 'Merge'), pr.mergeable === 'CONFLICTING' ? badge('Conflicts', 'bad') : pr.mergeable === 'MERGEABLE' ? badge('No conflicts', 'good') : h('span', {class: 'muted'}, 'Unknown')),
+      h('div', null, h('h3', null, 'Labels'), pr.labels.nodes.length ? h('div', {class: 'row'}, pr.labels.nodes.map(l => badge(l.name))) : h('span', {class: 'muted'}, 'None'))));
 }
 
 const commits = pr => h('div', {class: 'bulle', style: 'margin-top:16px'}, [...pr.commits.nodes].reverse().map(({commit: c}) => h('div', {class: 'ligne'}, h('span', {class: 'grow'}, c.messageHeadline), h('span', {class: 'muted'}, `${c.author?.user?.login ?? c.author?.name ?? ''} · ${quand(c.committedDate)}`), lien(c.url, h('code', null, c.abbreviatedOid)))));
 
 const echec = c => ['FAILURE', 'ERROR', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED'].includes(c.conclusion ?? c.state);
 function controles(checks) {
-  if (!checks.length) return h('div', {class: 'werk-empty'}, 'Aucun check sur le dernier commit.');
-  const tone = c => (echec(c) ? ['Échec', 'bad'] : (c.conclusion ?? c.state) === 'SUCCESS' ? ['Réussi', 'good'] : ['SKIPPED', 'NEUTRAL', 'CANCELLED'].includes(c.conclusion) ? ['Ignoré', ''] : ['En cours', 'warn']);
-  return h('div', {class: 'bulle', style: 'margin-top:16px'}, [...checks].sort((a, b) => echec(b) - echec(a)).map(c => h('div', {class: 'ligne'}, badge(...tone(c)), h('span', {class: 'grow'}, c.name ?? c.context), lien(c.detailsUrl ?? c.targetUrl, 'Détails'))));
+  if (!checks.length) return h('div', {class: 'werk-empty'}, 'No checks on the latest commit.');
+  const tone = c => (echec(c) ? ['Failed', 'bad'] : (c.conclusion ?? c.state) === 'SUCCESS' ? ['Passed', 'good'] : ['SKIPPED', 'NEUTRAL', 'CANCELLED'].includes(c.conclusion) ? ['Skipped', ''] : ['In progress', 'warn']);
+  return h('div', {class: 'bulle', style: 'margin-top:16px'}, [...checks].sort((a, b) => echec(b) - echec(a)).map(c => h('div', {class: 'ligne'}, badge(...tone(c)), h('span', {class: 'grow'}, c.name ?? c.context), lien(c.detailsUrl ?? c.targetUrl, 'Details'))));
 }
 
 function fichiers(pr) {
@@ -314,7 +314,7 @@ function fichiers(pr) {
     st.encours = false;
     if (S.fichiers === st && S.vue === 'fichiers' && S.onglet === 'pr') draw();
   };
-  // Un diff n'est dessiné qu'à l'approche de l'écran : une PR de 1 000 fichiers reste fluide.
+  // A diff is only drawn as it nears the screen: a 1,000-file PR stays smooth.
   const eye = new IntersectionObserver(list => {
     for (const e of list) if (e.isIntersecting) {
       eye.unobserve(e.target);
@@ -325,19 +325,19 @@ function fichiers(pr) {
     const big = f.additions + f.deletions > 600;
     const slot = h('div', {style: 'min-height:40px'});
     const fils = pr.reviewThreads.nodes.filter(t => t.path === f.path && t.line);
-    slot.addEventListener('dessine', () => slot.replaceChildren(f.patch ? diff(f.patch, {fils}) : h('div', {class: 'werk-empty'}, h('span', null, 'GitHub ne donne pas le diff de ce fichier (binaire ou trop gros). ', lien(f.lien, 'Voir sur GitHub')))), {once: true});
+    slot.addEventListener('dessine', () => slot.replaceChildren(f.patch ? diff(f.patch, {fils}) : h('div', {class: 'werk-empty'}, h('span', null, 'GitHub does not provide the diff of this file (binary or too large). ', lien(f.lien, 'View on GitHub')))), {once: true});
     const el = h('details', {class: 'fichier', open: !big && f.status !== 'removed'},
-      h('summary', null, h('span', {class: 'grow'}, f.avant ? `${f.avant} → ${f.path}` : f.path), fils.length > 0 && badge(s(fils.length, 'fil')), f.status === 'added' && badge('Nouveau', 'good'), f.status === 'removed' && badge('Supprimé', 'bad'), h('span', {class: 'plus'}, `+${f.additions}`), h('span', {class: 'moins'}, `-${f.deletions}`), lien(f.lien, 'Lien')), slot);
+      h('summary', null, h('span', {class: 'grow'}, f.avant ? `${f.avant} → ${f.path}` : f.path), fils.length > 0 && badge(s(fils.length, 'thread')), f.status === 'added' && badge('New', 'good'), f.status === 'removed' && badge('Deleted', 'bad'), h('span', {class: 'plus'}, `+${f.additions}`), h('span', {class: 'moins'}, `-${f.deletions}`), lien(f.lien, 'Link')), slot);
     eye.observe(slot);
     return el;
   };
-  const draw = () => box.replaceChildren(...st.liste.map(one), ...(st.erreur ? [h('div', {class: 'note erreur'}, st.erreur)] : []), st.encours ? h('p', {class: 'muted'}, 'Lecture des fichiers…') : st.liste.length < pr.changedFiles && st.page < 30 ? bouton(`Charger la suite (${st.liste.length} sur ${pr.changedFiles})`, more) : '');
+  const draw = () => box.replaceChildren(...st.liste.map(one), ...(st.erreur ? [h('div', {class: 'note erreur'}, st.erreur)] : []), st.encours ? h('p', {class: 'muted'}, 'Loading files…') : st.liste.length < pr.changedFiles && st.page < 30 ? bouton(`Load more (${st.liste.length} of ${pr.changedFiles})`, more) : '');
   if (st.page || st.encours) draw();
   else void more();
   return box;
 }
 
-// --- Onglet Analyse --------------------------------------------------------------------------------------------------------
+// --- Analysis tab --------------------------------------------------------------------------------------------------------
 
 async function analyser(lancer) {
   const key = S.cle;
@@ -356,35 +356,35 @@ function vueAnalyse() {
   const c = a.claude;
   const old = c && c.headSha !== pr.headRefOid;
   const list = (items, tag = 'ul') => h(tag, null, items.map(i => h('li', null, simple(i))));
-  const lance = bouton(a.enCours ? 'Analyse en cours…' : c ? "Refaire l'analyse" : 'Analyser le code', () => analyser(true), {style: c && !old ? '' : 'werk-btn-primary', disabled: a.enCours, 'data-action': 'analyser'});
+  const lance = bouton(a.enCours ? 'Analyzing…' : c ? 'Analyze again' : 'Analyze the code', () => analyser(true), {style: c && !old ? '' : 'werk-btn-primary', disabled: a.enCours, 'data-action': 'analyser'});
   return h('div', {class: 'lecture analyse'},
-    h('div', {class: 'row'}, h('p', {class: 'muted grow'}, c ? `Analyse faite ${quand(c.at)}${c.coupe ? ', sur une partie du diff seulement (PR trop grosse)' : ''}.` : 'Claude lit le diff et explique ce que fait le code, côté produit puis côté technique.'), lance),
-    old && h('div', {class: 'note alerte'}, 'La PR a de nouveaux commits depuis cette analyse.'),
+    h('div', {class: 'row'}, h('p', {class: 'muted grow'}, c ? `Analysis done ${quand(c.at)}${c.coupe ? ', on part of the diff only (PR too large)' : ''}.` : 'Claude reads the diff and explains what the code does: the product side, then the technical side.'), lance),
+    old && h('div', {class: 'note alerte'}, 'The PR has new commits since this analysis.'),
     a.erreur && h('div', {class: 'note erreur'}, a.erreur),
-    c && h('section', {class: 'bloc'}, h('h3', {class: 'section'}, 'Point de vue produit'), h('p', null, simple(c.produit.resume)), c.produit.changements.length > 0 && list(c.produit.changements), h('p', null, h('b', null, 'Impact : '), simple(c.produit.impact))),
-    c && h('section', {class: 'bloc'}, h('h3', {class: 'section'}, 'Point de vue technique'), h('p', null, simple(c.technique.resume)),
+    c && h('section', {class: 'bloc'}, h('h3', {class: 'section'}, 'Product view'), h('p', null, simple(c.produit.resume)), c.produit.changements.length > 0 && list(c.produit.changements), h('p', null, h('b', null, 'Impact: '), simple(c.produit.impact))),
+    c && h('section', {class: 'bloc'}, h('h3', {class: 'section'}, 'Technical view'), h('p', null, simple(c.technique.resume)),
       h('ol', null, c.technique.etapes.map(e => h('li', null, h('b', null, simple(e.titre)), h('div', null, simple(e.detail)), h('div', {class: 'muted'}, e.fichiers.map(f => h('div', null, h('code', null, f))))))),
-      c.technique.attention.length > 0 && [h('h3', {class: 'section', style: 'font-size:13px;margin-top:8px'}, 'À relire de près'), list(c.technique.attention)]),
-    a.adorno && h('section', {class: 'bloc'}, h('h3', {class: 'section'}, "Lecture d'adorno"), h('p', {class: 'muted'}, `Faite ${quand(a.adorno.at)}${a.adorno.aJour ? '' : ', sur un commit plus ancien'}.`),
-      h('p', null, h('b', null, 'Contexte : '), simple(a.adorno.context)), h('p', null, h('b', null, 'But : '), simple(a.adorno.goal)),
-      a.adorno.points.length > 0 && h('details', null, h('summary', {style: 'cursor:pointer'}, s(a.adorno.points.length, 'point retenu', 'points retenus')), h('ul', null, a.adorno.points.map(p => h('li', null, badge(p.blocking ? 'Bloquant' : 'Non bloquant', p.blocking ? 'bad' : ''), ' ', h('b', null, simple(p.title)), h('div', null, simple(p.detail)), p.file && lien(p.lien, h('code', null, `${p.file}${p.line ? `:${p.line}` : ''}`))))))),
-    !c && !a.adorno && !a.enCours && h('div', {class: 'werk-empty'}, "Pas encore d'analyse pour cette PR."));
+      c.technique.attention.length > 0 && [h('h3', {class: 'section', style: 'font-size:13px;margin-top:8px'}, 'Review closely'), list(c.technique.attention)]),
+    a.adorno && h('section', {class: 'bloc'}, h('h3', {class: 'section'}, "Adorno's analysis"), h('p', {class: 'muted'}, `Done ${quand(a.adorno.at)}${a.adorno.aJour ? '' : ', on an older commit'}.`),
+      h('p', null, h('b', null, 'Context: '), simple(a.adorno.context)), h('p', null, h('b', null, 'Goal: '), simple(a.adorno.goal)),
+      a.adorno.points.length > 0 && h('details', null, h('summary', {style: 'cursor:pointer'}, s(a.adorno.points.length, 'finding kept', 'findings kept')), h('ul', null, a.adorno.points.map(p => h('li', null, badge(p.blocking ? 'Blocking' : 'Non-blocking', p.blocking ? 'bad' : ''), ' ', h('b', null, simple(p.title)), h('div', null, simple(p.detail)), p.file && lien(p.lien, h('code', null, `${p.file}${p.line ? `:${p.line}` : ''}`))))))),
+    !c && !a.adorno && !a.enCours && h('div', {class: 'werk-empty'}, 'No analysis for this PR yet.'));
 }
 
-// --- Onglet Commentaires ---------------------------------------------------------------------------------------------------
+// --- Comments tab ---------------------------------------------------------------------------------------------------
 
 let timer = 0;
 function plusTard() {
   clearTimeout(timer);
   timer = setTimeout(sauver, 600);
 }
-/** Garde les textes en cours de saisie dans le mod, jamais sur GitHub. */
+/** Keeps the texts being typed in the mod, never on GitHub. */
 async function sauver() {
   if (!timer || !S.d) return;
   clearTimeout(timer);
   timer = 0;
   const {review} = S.d;
-  await rpc('brouillon', {...cible(), edits: review.edits, final: review.final === review.origine ? null : review.final, decision: review.decision}).catch(e => dire(`Brouillon non gardé : ${e.message}`, true));
+  await rpc('brouillon', {...cible(), edits: review.edits, final: review.final === review.origine ? null : review.final, decision: review.decision}).catch(e => dire(`Draft not saved: ${e.message}`, true));
 }
 
 async function agir(method, payload, done) {
@@ -408,11 +408,11 @@ async function agir(method, payload, done) {
 
 function etiquette(body) {
   const l = R.lire(body);
-  if (!l.label) return badge('Sans préfixe', 'warn');
+  if (!l.label) return badge('No prefix', 'warn');
   return badge(`${l.label} (${l.blocking ? 'blocking' : 'non-blocking'})`, l.blocking ? 'bad' : 'warn');
 }
 
-/** genre : `attente` (dans ma review en attente), `brouillon` (préparé par adorno, pas sur GitHub), `envoye`. */
+/** genre: `attente` (in my pending review), `brouillon` (prepared by adorno, not on GitHub), `envoye` (already sent). */
 function carteCommentaire(c, genre) {
   const {review} = S.d;
   const id = genre === 'brouillon' ? `b${c.idx}` : c.id;
@@ -421,7 +421,7 @@ function carteCommentaire(c, genre) {
   const state = h('span', {class: 'muted'});
   const actions = h('div', {class: 'row'});
   const alert = h('div');
-  const area = h('textarea', {class: 'werk-textarea', 'aria-label': `Commentaire sur ${c.path}`, disabled: S.occupe, oninput: e => {
+  const area = h('textarea', {class: 'werk-textarea', 'aria-label': `Comment on ${c.path}`, disabled: S.occupe, oninput: e => {
     if (e.target.value === c.body) delete review.edits[id];
     else review.edits[id] = e.target.value;
     plusTard();
@@ -438,34 +438,34 @@ function carteCommentaire(c, genre) {
     const dirty = area.value !== c.body;
     const l = R.lire(area.value);
     const ok = c.reponse || l.blocking;
-    tag.replaceChildren(c.reponse ? badge('Réponse') : etiquette(area.value));
-    state.textContent = dirty ? 'Modifié, pas encore sur GitHub' : '';
-    alert.replaceChildren(...(ok || genre === 'envoye' ? [] : [h('div', {class: 'note alerte row'}, h('span', {class: 'grow'}, 'Non bloquant : sa place est dans le texte final.'),
-      bouton('Passer dans le texte final', () => versTexte(genre === 'brouillon' ? {brouillons: [c.idx]} : {ids: [c.id]}), {style: 'werk-btn-sm', disabled: S.occupe || dirty, title: dirty ? "Mets d'abord à jour le commentaire" : null}),
-      bouton('Rendre bloquant', rendre, {style: 'werk-btn-sm'}))]));
+    tag.replaceChildren(c.reponse ? badge('Reply') : etiquette(area.value));
+    state.textContent = dirty ? 'Edited, not on GitHub yet' : '';
+    alert.replaceChildren(...(ok || genre === 'envoye' ? [] : [h('div', {class: 'note alerte row'}, h('span', {class: 'grow'}, 'Non-blocking: it belongs in the final text.'),
+      bouton('Move to the final text', () => versTexte(genre === 'brouillon' ? {brouillons: [c.idx]} : {ids: [c.id]}), {style: 'werk-btn-sm', disabled: S.occupe || dirty, title: dirty ? 'Update the comment first' : null}),
+      bouton('Make blocking', rendre, {style: 'werk-btn-sm'}))]));
     const off = S.occupe || !area.value.trim();
     if (genre === 'attente')
       actions.replaceChildren(
-        c.valide && !dirty ? badge('Prêt, part avec la review', 'good') : bouton(dirty ? 'Mettre à jour et valider' : 'Valider', () => agir('commentaire', {id: c.id, base: c.body, body: area.value, valider: true}, 'Validé. Il partira avec la review.'), {style: 'werk-btn-primary', disabled: off || !ok, 'data-action': 'valider'}),
-        bouton('Mettre à jour', () => agir('commentaire', {id: c.id, base: c.body, body: area.value}, 'Mis à jour dans ta review en attente.'), {disabled: off || !dirty}),
-        confirmer('Supprimer', 'Confirmer la suppression', () => agir('supprimer', {id: c.id, base: c.body}, 'Commentaire supprimé.'), {style: 'werk-btn-danger'}), state);
+        c.valide && !dirty ? badge('Ready, goes out with the review', 'good') : bouton(dirty ? 'Update and mark as ready' : 'Mark as ready', () => agir('commentaire', {id: c.id, base: c.body, body: area.value, valider: true}, 'Marked as ready. It will go out with the review.'), {style: 'werk-btn-primary', disabled: off || !ok, 'data-action': 'valider'}),
+        bouton('Update', () => agir('commentaire', {id: c.id, base: c.body, body: area.value}, 'Updated in your pending review.'), {disabled: off || !dirty}),
+        confirmer('Delete', 'Confirm deletion', () => agir('supprimer', {id: c.id, base: c.body}, 'Comment deleted.'), {style: 'werk-btn-danger'}), state);
     else if (genre === 'brouillon')
       actions.replaceChildren(
-        bouton('Ajouter à la review', () => agir('ajouter', {brouillon: c.idx, body: area.value}, 'Ajouté à ta review en attente.'), {style: 'werk-btn-primary', disabled: off || !ok}),
-        confirmer('Supprimer', 'Confirmer la suppression', () => agir('supprimer', {brouillon: c.idx}, 'Brouillon supprimé.'), {style: 'werk-btn-danger'}), state);
+        bouton('Add to the review', () => agir('ajouter', {brouillon: c.idx, body: area.value}, 'Added to your pending review.'), {style: 'werk-btn-primary', disabled: off || !ok}),
+        confirmer('Delete', 'Confirm deletion', () => agir('supprimer', {brouillon: c.idx}, 'Draft deleted.'), {style: 'werk-btn-danger'}), state);
     else
       actions.replaceChildren(
-        bouton('Mettre à jour', () => agir('commentaire', {id: c.id, base: c.body, body: area.value}, 'Commentaire modifié sur GitHub.'), {disabled: off || !dirty}),
-        confirmer('Supprimer', 'Supprimer pour tout le monde', () => agir('supprimer', {id: c.id, base: c.body}, 'Commentaire supprimé de GitHub.'), {style: 'werk-btn-danger'}), state);
+        bouton('Update', () => agir('commentaire', {id: c.id, base: c.body, body: area.value}, 'Comment updated on GitHub.'), {disabled: off || !dirty}),
+        confirmer('Delete', 'Delete for everyone', () => agir('supprimer', {id: c.id, base: c.body}, 'Comment deleted from GitHub.'), {style: 'werk-btn-danger'}), state);
   }
   refresh();
   return h('article', {class: 'carte', 'data-genre': genre},
-    h('header', null, tag, lien(c.fichier, `${c.path}${c.line ? `:${c.line}` : ''}`), c.outdated && badge('Ancien code'), h('span', {class: 'grow'}), c.url && lien(c.url, 'Voir le commentaire')),
+    h('header', null, tag, lien(c.fichier, `${c.path}${c.line ? `:${c.line}` : ''}`), c.outdated && badge('Outdated'), h('span', {class: 'grow'}), c.url && lien(c.url, 'View the comment')),
     c.hunk && diff(c.hunk, {fin: 10, cible: true}),
     h('div', {class: 'saisie'}, alert, area, actions));
 }
 
-const versTexte = p => agir('versTexte', {...p, final: S.d.review.final}, 'Passé dans le texte final.');
+const versTexte = p => agir('versTexte', {...p, final: S.d.review.final}, 'Moved to the final text.');
 
 function vueCommentaires() {
   const {review, pr} = S.d;
@@ -476,25 +476,25 @@ function vueCommentaires() {
   const aValider = review.comments.filter(c => !c.valide && !non(c)).length;
   const open = pr.state === 'OPEN';
   return h('div', {class: 'lecture'},
-    !open && h('div', {class: 'note'}, `Cette PR est ${pr.state === 'MERGED' ? 'mergée' : 'fermée'} : une review ne peut plus partir d'ici.`),
-    total > 1 && h('div', {class: 'note alerte row'}, h('span', {class: 'grow'}, `${total} commentaires ne sont pas bloquants.`), confirmer('Tout passer dans le texte final', `Déplacer les ${total} commentaires`, () => versTexte({ids: nonIds, brouillons: nonIdx}), {style: 'werk-btn-sm', 'data-action': 'tout-passer'})),
-    review.comments.length > 0 && [h('div', {class: 'row'}, h('h3', {class: 'section grow'}, 'Dans ta review en attente'), aValider > 1 && !modifie() && bouton('Tout valider', () => agir('toutValider', {}, 'Commentaires validés.'), {style: 'werk-btn-sm'}), lien(review.pending?.url, 'Voir sur GitHub')), review.comments.map(c => carteCommentaire(c, 'attente'))],
-    review.brouillons.length > 0 && [h('h3', {class: 'section'}, 'Préparés par adorno, pas encore sur GitHub'), review.brouillons.map(c => carteCommentaire(c, 'brouillon'))],
-    !review.comments.length && !review.brouillons.length && h('div', {class: 'werk-empty'}, 'Aucun commentaire à envoyer sur cette PR.'),
+    !open && h('div', {class: 'note'}, `This PR is ${pr.state === 'MERGED' ? 'merged' : 'closed'}: a review can no longer be sent from here.`),
+    total > 1 && h('div', {class: 'note alerte row'}, h('span', {class: 'grow'}, `${total} comments are not blocking.`), confirmer('Move all to the final text', `Move the ${total} comments`, () => versTexte({ids: nonIds, brouillons: nonIdx}), {style: 'werk-btn-sm', 'data-action': 'tout-passer'})),
+    review.comments.length > 0 && [h('div', {class: 'row'}, h('h3', {class: 'section grow'}, 'In your pending review'), aValider > 1 && !modifie() && bouton('Mark all as ready', () => agir('toutValider', {}, 'Comments marked as ready.'), {style: 'werk-btn-sm'}), lien(review.pending?.url, 'View on GitHub')), review.comments.map(c => carteCommentaire(c, 'attente'))],
+    review.brouillons.length > 0 && [h('h3', {class: 'section'}, 'Prepared by adorno, not on GitHub yet'), review.brouillons.map(c => carteCommentaire(c, 'brouillon'))],
+    !review.comments.length && !review.brouillons.length && h('div', {class: 'werk-empty'}, 'No comments to send on this PR.'),
     open && vueFinale(),
-    review.envoyees.length > 0 && [h('h3', {class: 'section', style: 'margin-top:16px'}, 'Déjà envoyé'), h('p', {class: 'muted'}, "Modifier ou supprimer un commentaire ici est visible tout de suite par l'auteur."),
-      review.envoyees.map(v => [h('div', {class: 'row'}, badge(...(ETATS[v.state] ?? [v.state])), h('span', {class: 'muted'}, quand(v.at)), lien(v.url, 'Voir la review')), v.body && h('div', {class: 'note texte'}, v.body), v.comments.map(c => carteCommentaire(c, 'envoye'))])]);
+    review.envoyees.length > 0 && [h('h3', {class: 'section', style: 'margin-top:16px'}, 'Already sent'), h('p', {class: 'muted'}, 'If you edit or delete a comment here, the author sees it right away.'),
+      review.envoyees.map(v => [h('div', {class: 'row'}, badge(...(ETATS[v.state] ?? [v.state])), h('span', {class: 'muted'}, quand(v.at)), lien(v.url, 'View the review')), v.body && h('div', {class: 'note texte'}, v.body), v.comments.map(c => carteCommentaire(c, 'envoye'))])]);
 }
 
 function vueFinale() {
   const {review, pr} = S.d;
   const stop = h('div');
-  const send = bouton('Envoyer la review', apercu, {style: 'werk-btn-primary', 'data-action': 'envoyer'});
-  const save = bouton('Mettre à jour le texte', () => agir('texte', {final: review.final}, review.pending ? 'Texte mis à jour dans ta review en attente.' : 'Texte gardé dans Werk.'));
+  const send = bouton('Send the review', apercu, {style: 'werk-btn-primary', 'data-action': 'envoyer'});
+  const save = bouton('Update the text', () => agir('texte', {final: review.final}, review.pending ? 'Text updated in your pending review.' : 'Text saved in Werk.'));
   const check = () => {
     const list = R.obstacles({comments: review.comments, decision: review.decision, final: review.final, mienne: pr.mienne, etat: pr.state});
-    if (modifie()) list.push('Un commentaire modifié n\'est pas encore mis à jour.');
-    stop.replaceChildren(...(list.length ? [h('div', {class: 'note'}, h('b', null, 'Avant d\'envoyer'), h('ul', {style: 'margin:4px 0 0;padding-left:18px'}, list.map(t => h('li', null, t))))] : []));
+    if (modifie()) list.push('An edited comment has not been updated yet.');
+    stop.replaceChildren(...(list.length ? [h('div', {class: 'note'}, h('b', null, 'Before sending'), h('ul', {style: 'margin:4px 0 0;padding-left:18px'}, list.map(t => h('li', null, t))))] : []));
     send.disabled = S.occupe || list.length > 0;
     save.disabled = S.occupe || review.final === review.origine;
   };
@@ -503,9 +503,9 @@ function vueFinale() {
   area.value = review.final;
   check();
   return h('section', {class: 'final'},
-    h('label', {class: 'section', for: 'final'}, 'Texte final'), area,
-    review.brouillons.length > 0 && h('p', {class: 'muted'}, "Les brouillons non ajoutés ne partiront pas avec la review."),
-    h('fieldset', {class: 'choix'}, h('legend', {class: 'section', style: 'margin-bottom:8px'}, 'Décision'), Object.entries(DECISIONS).map(([k, n]) => h('label', null, h('input', {type: 'radio', name: 'decision', value: k, checked: review.decision === k, disabled: S.occupe || (pr.mienne && k !== 'COMMENT'), onchange: () => ((review.decision = k), plusTard(), check())}), n))),
+    h('label', {class: 'section', for: 'final'}, 'Final text'), area,
+    review.brouillons.length > 0 && h('p', {class: 'muted'}, 'Drafts you have not added will not go out with the review.'),
+    h('fieldset', {class: 'choix'}, h('legend', {class: 'section', style: 'margin-bottom:8px'}, 'Decision'), Object.entries(DECISIONS).map(([k, n]) => h('label', null, h('input', {type: 'radio', name: 'decision', value: k, checked: review.decision === k, disabled: S.occupe || (pr.mienne && k !== 'COMMENT'), onchange: () => ((review.decision = k), plusTard(), check())}), n))),
     stop, h('div', {class: 'row'}, send, save));
 }
 let verifier = () => {};
@@ -518,9 +518,9 @@ function apercu() {
     veil.remove();
     back?.focus();
   };
-  const go = bouton('Envoyer', async () => {
+  const go = bouton('Send', async () => {
     close();
-    const r = await agir('envoyer', {final: review.final, decision: review.decision, head: pr.headRefOid, attendu: review.comments.map(c => ({id: c.id, body: c.body}))}, 'Review envoyée.');
+    const r = await agir('envoyer', {final: review.final, decision: review.decision, head: pr.headRefOid, attendu: review.comments.map(c => ({id: c.id, body: c.body}))}, 'Review sent.');
     if (r?.envoyee) {
       void charger();
       void ouvrir(cible());
@@ -535,21 +535,21 @@ function apercu() {
       next.focus();
     }
   }}, h('div', {class: 'werk-modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'titre-envoi', style: 'display:grid;gap:12px'},
-    h('h2', {id: 'titre-envoi', class: 'section'}, `Envoyer la review de #${pr.number} ?`),
-    h('p', null, `Décision : ${DECISIONS[review.decision]}. ${review.comments.length ? s(review.comments.length, 'commentaire') : 'Aucun commentaire'}. ${pr.author?.login ?? "L'auteur"} sera prévenu.`),
-    h('div', {class: 'note texte'}, review.final.trim() || 'Sans texte final.'),
-    h('div', {class: 'row', style: 'justify-content:flex-end'}, bouton('Annuler', close), go)));
+    h('h2', {id: 'titre-envoi', class: 'section'}, `Send the review of #${pr.number}?`),
+    h('p', null, `Decision: ${DECISIONS[review.decision]}. ${review.comments.length ? s(review.comments.length, 'comment') : 'No comments'}. ${pr.author?.login ?? 'The author'} will be notified.`),
+    h('div', {class: 'note texte'}, review.final.trim() || 'No final text.'),
+    h('div', {class: 'row', style: 'justify-content:flex-end'}, bouton('Cancel', close), go)));
   document.body.append(veil);
   go.focus();
 }
 
-// --- Départ ------------------------------------------------------------------------------------------------------------------
+// --- Start ------------------------------------------------------------------------------------------------------------------
 
 mod.onEvent((event, data) => {
   if (event === 'analyse' && data?.key === S.cle && S.d) void analyser(false);
 });
 window.addEventListener('pagehide', () => void sauver());
-$('detail').append(h('div', {class: 'werk-empty', style: 'height:60vh'}, 'Choisis une review dans la liste.'));
+$('detail').append(h('div', {class: 'werk-empty', style: 'height:60vh'}, 'Pick a review from the list.'));
 dessinerListe();
 rpc('liste', {cache: true}).then(({prs, vue}) => {
   S.prs = prs;

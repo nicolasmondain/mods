@@ -1,10 +1,10 @@
-// Les règles de review, partagées par la page (script) et par host.ts (import) : une seule version des deux côtés.
+// The review rules, shared by the page (script) and by host.ts (import): a single version for both.
 (root => {
   const LABELS = ['issue', 'todo', 'suggestion', 'question', 'nitpick', 'thought', 'chore', 'praise', 'note', 'typo', 'polish', 'quibble'];
   const PLAIN = /^\s*\**([a-z]+)\s*(?:\(([^)\n]*)\))?\**\s*:\**\s*/i;
   const BADGE = /^\s*\[?!\[([a-z]+)\s*\(([^)\]]*)\)\]\([^)]*\)(?:\]\([^)]*\))?\s*/i;
 
-  /** Lit un conventional comment, écrit en texte (`issue (blocking): …`) ou en badge pullpo. */
+  /** Reads a conventional comment, written as text (`issue (blocking): …`) or as a pullpo badge. */
   function lire(body) {
     const source = String(body ?? '');
     const m = BADGE.exec(source) ?? PLAIN.exec(source);
@@ -16,7 +16,7 @@
 
   const etiqueter = (body, label) => `${label} (blocking): ${lire(body).texte}`;
 
-  /** Un point non bloquant en une ligne, pour le texte final. */
+  /** A non-blocking point on one line, for the final text. */
   function concis(c) {
     const flat = lire(c.body).texte.replace(/```[\s\S]*?```/g, ' ').replace(/\s+/g, ' ').trim();
     let phrase = /^.{20,}?[.?!](?=\s|$)/.exec(flat)?.[0] ?? flat;
@@ -29,7 +29,7 @@
     return `- \`${file}${c.line ? `:${c.line}` : ''}\`: ${phrase}`;
   }
 
-  /** Ajoute des lignes à la liste « Non-blocking: » du texte final, créée si elle manque. */
+  /** Adds lines to the "Non-blocking:" list of the final text, created if it is missing. */
   function ajouterNonBloquants(final, lines) {
     const text = String(final ?? '').trimEnd();
     if (!lines.length) return text;
@@ -42,24 +42,24 @@
     return rows.join('\n');
   }
 
-  /** Ce qui empêche l'envoi. Vide : la review peut partir. `comments` : ceux de la review en attente. */
+  /** What stops the review from being sent. Empty: it can go out. `comments`: those of the pending review. */
   function obstacles({comments, decision, final, mienne, etat}) {
     const out = [];
     const own = comments.filter(c => !c.reponse);
     const non = own.filter(c => !lire(c.body).blocking).length;
     const blocking = own.length - non;
     const wait = comments.filter(c => !c.valide).length;
-    if (etat && etat !== 'OPEN') out.push("La PR n'est plus ouverte.");
-    if (non) out.push(`${non} commentaire${non > 1 ? 's' : ''} non bloquant${non > 1 ? 's' : ''} : à passer dans le texte final, à rendre bloquant ou à supprimer.`);
-    if (wait) out.push(`${wait} commentaire${wait > 1 ? 's' : ''} pas encore validé${wait > 1 ? 's' : ''}.`);
-    if (!['COMMENT', 'REQUEST_CHANGES', 'APPROVE'].includes(decision)) out.push('Choisis une décision.');
-    if (decision === 'APPROVE' && blocking) out.push('Impossible d\'approuver avec un commentaire bloquant.');
-    if (mienne && decision !== 'COMMENT') out.push('GitHub refuse cette décision sur ta propre PR.');
-    if (!String(final ?? '').trim() && (decision === 'REQUEST_CHANGES' || (decision === 'COMMENT' && !comments.length))) out.push('Le texte final est vide.');
+    if (etat && etat !== 'OPEN') out.push('The PR is no longer open.');
+    if (non) out.push(`${non} non-blocking comment${non > 1 ? 's' : ''} to move to the final text, make blocking or delete.`);
+    if (wait) out.push(`${wait} comment${wait > 1 ? 's' : ''} not marked as ready yet.`);
+    if (!['COMMENT', 'REQUEST_CHANGES', 'APPROVE'].includes(decision)) out.push('Pick a decision.');
+    if (decision === 'APPROVE' && blocking) out.push('You cannot approve with a blocking comment.');
+    if (mienne && decision !== 'COMMENT') out.push('GitHub refuses this decision on your own PR.');
+    if (!String(final ?? '').trim() && (decision === 'REQUEST_CHANGES' || (decision === 'COMMENT' && !comments.length))) out.push('The final text is empty.');
     return out;
   }
 
-  /** Les lignes d'un patch, avec leurs numéros avant et après. */
+  /** The lines of a patch, with their numbers before and after. */
   function lignes(patch) {
     const out = [];
     let a = 0;
@@ -77,7 +77,7 @@
     return out;
   }
 
-  /** Le morceau de diff qui finit à une ligne donnée d'un fichier, comme le `diffHunk` de GitHub. */
+  /** The piece of diff that ends at a given line of a file, like GitHub's `diffHunk`. */
   function morceau(diff, path, line, side = 'RIGHT') {
     const file = String(diff ?? '').split(/^(?=diff --git )/m).find(f => f.includes(`\n+++ b/${path}\n`) || f.includes(`\n--- a/${path}\n`));
     if (!file) return '';

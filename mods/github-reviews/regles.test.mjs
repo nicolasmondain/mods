@@ -6,43 +6,43 @@ import './regles.js';
 const R = globalThis.Regles;
 const c = (body, extra = {}) => ({body, path: 'src/a.ts', line: 3, valide: true, ...extra});
 
-test('lit les deux écritures d\'un conventional comment', () => {
-  assert.deepEqual(R.lire('issue (blocking): casse `a`'), {label: 'issue', blocking: true, texte: 'casse `a`'});
+test('reads both ways of writing a conventional comment', () => {
+  assert.deepEqual(R.lire('issue (blocking): breaks `a`'), {label: 'issue', blocking: true, texte: 'breaks `a`'});
   assert.equal(R.lire('issue (non-blocking): x').blocking, false);
   assert.equal(R.lire('**todo (blocking):** x').texte, 'x');
   assert.equal(R.lire('suggestion: x').blocking, false);
-  const badge = '[![suggestion(non-blocking)](https://img.shields.io/x)](https://pullpo.io/cc?l=suggestion)\nle texte';
-  assert.deepEqual(R.lire(badge), {label: 'suggestion', blocking: false, texte: 'le texte'});
+  const badge = '[![suggestion(non-blocking)](https://img.shields.io/x)](https://pullpo.io/cc?l=suggestion)\nthe text';
+  assert.deepEqual(R.lire(badge), {label: 'suggestion', blocking: false, texte: 'the text'});
   assert.equal(R.lire('![issue (blocking)](https://x)\nt').blocking, true);
 });
 
-test('un texte libre n\'est pas un conventional comment', () => {
-  assert.equal(R.lire('Attention : ça casse').label, null);
+test('free text is not a conventional comment', () => {
+  assert.equal(R.lire('Careful: this breaks').label, null);
   assert.equal(R.lire('Same: i think').label, null);
   assert.equal(R.lire('').label, null);
 });
 
-test('etiqueter remplace le préfixe sans toucher au texte', () => {
+test('etiqueter replaces the prefix without touching the text', () => {
   assert.equal(R.etiqueter('nitpick (non-blocking): a\n\nb', 'issue'), 'issue (blocking): a\n\nb');
-  assert.equal(R.etiqueter('libre', 'todo'), 'todo (blocking): libre');
+  assert.equal(R.etiqueter('free text', 'todo'), 'todo (blocking): free text');
 });
 
-test('concis tient en une ligne et ferme ses backticks', () => {
+test('concis fits on one line and closes its backticks', () => {
   assert.equal(R.concis(c('nitpick (non-blocking): `a.b` is copied from the conf. Second sentence.')), '- `a.ts:3`: `a.b` is copied from the conf.');
-  const long = R.concis(c('issue (non-blocking): ' + 'mot '.repeat(40) + '`' + 'x y '.repeat(40) + '`'));
+  const long = R.concis(c('issue (non-blocking): ' + 'one '.repeat(40) + '`' + 'x y '.repeat(40) + '`'));
   assert.ok(long.length < 210 && !long.includes('\n'));
   assert.equal((long.match(/`/g) ?? []).length % 2, 0);
 });
 
-test('la liste Non-blocking est créée une fois, puis complétée sans doublon', () => {
+test('the Non-blocking list is created once, then completed without duplicates', () => {
   const one = R.ajouterNonBloquants('Looks good.', ['- a']);
   assert.equal(one, 'Looks good.\n\nNon-blocking:\n- a');
   assert.equal(R.ajouterNonBloquants(one, ['- a', '- b']), 'Looks good.\n\nNon-blocking:\n- a\n- b');
-  assert.equal(R.ajouterNonBloquants('Non-blocking:\n- a\n\nFin', ['- b']), 'Non-blocking:\n- a\n- b\n\nFin');
+  assert.equal(R.ajouterNonBloquants('Non-blocking:\n- a\n\nEnd', ['- b']), 'Non-blocking:\n- a\n- b\n\nEnd');
   assert.equal(R.ajouterNonBloquants('', ['- a']), 'Non-blocking:\n- a');
 });
 
-test('rien ne part tant qu\'une règle n\'est pas tenue', () => {
+test('nothing goes out while a rule is not met', () => {
   const ok = {comments: [c('issue (blocking): x')], decision: 'REQUEST_CHANGES', final: 't', etat: 'OPEN'};
   assert.deepEqual(R.obstacles(ok), []);
   assert.equal(R.obstacles({...ok, comments: [c('issue (non-blocking): x')]}).length, 1);
@@ -56,12 +56,12 @@ test('rien ne part tant qu\'une règle n\'est pas tenue', () => {
   assert.deepEqual(R.obstacles({...ok, comments: [c('Done, thanks', {reponse: true})]}), []);
 });
 
-const DIFF = 'diff --git a/src/a.ts b/src/a.ts\nindex 1..2 100644\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,3 +1,4 @@\n un\n-deux\n+DEUX\n+trois\n quatre\n@@ -20,2 +21,2 @@ f()\n vingt\n-x\n+y\n';
+const DIFF = 'diff --git a/src/a.ts b/src/a.ts\nindex 1..2 100644\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,3 +1,4 @@\n one\n-two\n+TWO\n+three\n four\n@@ -20,2 +21,2 @@ f()\n twenty\n-x\n+y\n';
 
-test('numérote un patch et retrouve le morceau d\'une ligne', () => {
-  const l = R.lignes('@@ -1,3 +1,4 @@\n un\n-deux\n+DEUX\n+trois\n quatre');
+test('numbers a patch and finds the piece that ends at a line', () => {
+  const l = R.lignes('@@ -1,3 +1,4 @@\n one\n-two\n+TWO\n+three\n four');
   assert.deepEqual(l.map(x => [x.t, x.a, x.b]), [['@', '', ''], [' ', 1, 1], ['-', 2, ''], ['+', '', 2], ['+', '', 3], [' ', 3, 4]]);
-  assert.equal(R.morceau(DIFF, 'src/a.ts', 3), '@@ -1,3 +1,4 @@\n un\n-deux\n+DEUX\n+trois');
+  assert.equal(R.morceau(DIFF, 'src/a.ts', 3), '@@ -1,3 +1,4 @@\n one\n-two\n+TWO\n+three');
   assert.ok(R.morceau(DIFF, 'src/a.ts', 22).endsWith('+y'));
   assert.equal(R.morceau(DIFF, 'src/a.ts', 99), '');
   assert.equal(R.morceau(DIFF, 'b.ts', 1), '');
