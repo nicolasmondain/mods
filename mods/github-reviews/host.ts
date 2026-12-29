@@ -140,7 +140,14 @@ function prepared(l: Locale | undefined, reviews: any[]) {
   const {ecartes} = note(`${l.a.repo}#${l.a.number}`);
   const skip = ecartes?.at === l.a.analyzedAt ? ecartes.idx : [];
   const comments = l.a.review?.state === 'pending' ? [] : (final?.comments ?? []).map((c: any, idx: number) => ({...c, idx})).filter((c: any) => !skip.includes(c.idx));
-  return {dir: l.dir, texte: l.a.draftBody || final?.body || '', comments};
+  return {dir: l.dir, at: l.a.analyzedAt, texte: l.a.draftBody || final?.body || '', comments};
+}
+
+/** The final text I saved in the page. An emptied one only counts until the bot prepares another review. */
+function savedText(key: string, bot: {at: string} | null) {
+  const {final, finalAt} = note(key);
+  // shortcut: a text emptied in a page opened before that review hides it too; have the page say which review it shows once the drafts need it as well
+  return final?.trim() || !bot || finalAt > bot.at ? final : undefined;
 }
 
 // --- GitHub ----------------------------------------------------------------------------------------------------------
@@ -170,8 +177,8 @@ async function fetchList() {
     const key = `${p.repository.nameWithOwner}#${p.number}`;
     const l = local.get(key);
     const bot = prepared(l, p.mine.nodes);
-    const texte = bot && (note(key).final ?? bot.texte); // the text I edited in the page, or emptied, wins
-    const status = pending || texte || bot?.comments.length ? 'encours' : 'demandee';
+    const texte = bot && (savedText(key, bot) ?? bot.texte);
+    const status = pending || texte?.trim() || bot?.comments.length ? 'encours' : 'demandee';
     prs.push({
       repo: p.repository.nameWithOwner, number: p.number, title: p.title, url: p.url, author: p.author?.login ?? 'ghost',
       updatedAt: p.updatedAt, additions: p.additions, deletions: p.deletions, files: p.changedFiles, status,
@@ -294,7 +301,7 @@ const jobs = new Map<string, {since: number; erreur?: string}>();
 const busy = new Set<string>();
 
 const note = (key: string) => ctx.storage.get(`pr:${key}`) ?? {};
-const setNote = (key: string, patch: Record<string, any>) => ctx.storage.set(`pr:${key}`, {...note(key), ...patch, at: Date.now()});
+const setNote = (key: string, patch: Record<string, any>) => ctx.storage.set(`pr:${key}`, {...note(key), ...patch, ...('final' in patch && {finalAt: new Date().toISOString()}), at: Date.now()});
 
 /** My comments and the final text, in the shape the page shows. */
 function review(r: Ref, pr: any) {
@@ -326,7 +333,7 @@ function review(r: Ref, pr: any) {
   return {
     pending: pending && {id: pending.id, url: pending.url},
     comments, brouillons, origine,
-    final: n.final ?? origine,
+    final: savedText(r.key, bot) ?? origine,
     decision: n.decision ?? (bloque ? 'REQUEST_CHANGES' : 'COMMENT'),
     edits: Object.fromEntries(Object.entries(n.edits ?? {}).filter(([id]) => shown.has(id))),
     envoyees,

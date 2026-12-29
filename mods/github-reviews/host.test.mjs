@@ -58,10 +58,10 @@ const COMMENT = {path: 'a.ts', line: 1, body: 'issue (blocking): x'};
 const ENVOYEE = {state: 'COMMENTED', submittedAt: '2026-01-20T00:00:00Z', comments: {totalCount: 0}};
 const AVANT = {...ENVOYEE, submittedAt: '2026-01-05T00:00:00Z'};
 
-/** What the bot leaves on this computer for a PR, on 10 January. `state` is `pending` once it has put the comments on GitHub. */
-function analyse(number, {body = '', comments = [], state = 'none'} = {}) {
-  const dir = `.adorno/runs/review-requested-20260110T000000-1-1/pr-${number}`;
-  ecrire(`${dir}/analysis.json`, {repo: 'acme/app', number, headSha: 'abc', analyzedAt: '2026-01-10T00:00:00Z', review: {state}, draftBody: body || undefined});
+/** What the bot leaves on this computer for a PR, on a day of January. `state` is `pending` once it has put the comments on GitHub. */
+function analyse(number, {body = '', comments = [], state = 'none', jour = 10} = {}) {
+  const dir = `.adorno/runs/review-requested-202601${jour}T000000-1-1/pr-${number}`;
+  ecrire(`${dir}/analysis.json`, {repo: 'acme/app', number, headSha: 'abc', analyzedAt: `2026-01-${jour}T00:00:00Z`, review: {state}, draftBody: body || undefined});
   ecrire(`${dir}/review-final.json`, {body, comments});
 }
 
@@ -100,6 +100,30 @@ test('a draft set aside is no longer ready to send, one moved to the final text 
   };
   assert.equal(await apres('supprimer', {brouillon: 0}), 'demandee');
   assert.equal(await apres('versTexte', {brouillons: [0]}), 'encours');
+});
+
+test('the final text I saved wins, but an emptied one only until the bot prepares another review', async t => {
+  github({si: ['search('], data: {req: {nodes: [pr(6)]}, mine: {nodes: []}}}, {si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(6), id: 'PR_6', state: 'OPEN'}}}});
+  const {rpc} = demarrer();
+  const cible = {repo: 'acme/app', number: 6};
+  const lire = async () => [(await rpc.liste({})).prs[0].status, (await rpc.pr(cible)).review.final.trim()];
+  const jour = n => t.mock.timers.setTime(Date.parse(`2026-01-${n}`));
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-01-10')});
+  assert.deepEqual(await lire(), ['demandee', '']); // nothing prepared yet
+  analyse(6, {body: 'Looks good to me.'});
+  assert.deepEqual(await lire(), ['encours', 'Looks good to me.']);
+  jour(11);
+  await rpc.brouillon({...cible, final: 'My own words.'});
+  analyse(6, {body: 'Read again.', jour: 12});
+  assert.deepEqual(await lire(), ['encours', 'My own words.']);
+  jour(13);
+  await rpc.brouillon({...cible, final: '\n'}); // emptied, but for a line break
+  assert.deepEqual(await lire(), ['demandee', '']);
+  analyse(6, {body: 'Read a third time.', comments: [COMMENT], jour: 14});
+  assert.deepEqual(await lire(), ['encours', 'Read a third time.']);
+  jour(15);
+  await rpc.supprimer({...cible, brouillon: 0}); // this saves something else than the text
+  assert.deepEqual(await lire(), ['encours', 'Read a third time.']);
 });
 
 test('the comments already in my pending review on GitHub are not offered again as drafts', async () => {
