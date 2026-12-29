@@ -449,12 +449,11 @@ function bande(pr) {
     cellule('Threads', s(ouverts, 'open thread'), icone('message-square', 11, 'doux'), h('code', null, String(ouverts))));
 }
 
-/** Shows a tab, or a view of the PR tab. The tabs stay where they are on screen. */
-function aller(onglet, vue = S.vue) {
+/** Shows a tab. The tabs stay where they are on screen. */
+function aller(k) {
   const box = $('detail');
   const y = box.scrollTop;
-  S.onglet = onglet;
-  S.vue = vue;
+  S.onglet = k;
   dessiner();
   box.scrollTop = Math.min(y, box.querySelector('.entete').offsetHeight);
 }
@@ -481,7 +480,7 @@ function dessiner(garde = false) {
   const [glyph, etat, ton] = ETAT[pr.isDraft ? 'DRAFT' : pr.state];
   const box = $('detail');
   const top = box.scrollTop;
-  const corps = (garde && box.querySelector('.corps')) || h('div', {class: 'corps', role: 'tabpanel', 'aria-labelledby': `onglet-${S.onglet}`, 'data-fige': S.occupe}, {pr: vuePr, analyse: vueAnalyse, commentaires: vueCommentaires}[S.onglet]());
+  const corps = (garde && box.querySelector('.corps')) || h('div', {class: 'corps', role: 'tabpanel', 'aria-labelledby': `onglet-${S.onglet}`}, {pr: vuePr, analyse: vueAnalyse, commentaires: vueCommentaires}[S.onglet]());
   redessiner(box,
     h('div', {class: 'entete'},
       h('div', {class: 'row'}, h('span', {class: `etat ${ton}`}, icone(glyph, 11), etat), h('span', {class: 'grow'}),
@@ -524,7 +523,7 @@ function vuePr() {
   const vues = {conversation: ['Conversation'], commits: ['Commits', pr.commits.totalCount], checks: ['Checks', checks.length], fichiers: ['Files', pr.changedFiles]};
   const outils = h('div', {class: 'outils-vue'}); // filled by the files
   const barre = h('div', {class: 'barre'},
-    h('div', {class: 'werk-tabs', role: 'group', 'aria-label': 'Show'}, Object.entries(vues).map(([k, [name, n]]) => h('button', {type: 'button', class: `werk-tab${S.vue === k ? ' active' : ''}`, 'data-vue': k, 'data-cle': `vue-${k}`, 'aria-pressed': String(S.vue === k), onclick: () => aller('pr', k)}, name, compte(n)))),
+    h('div', {class: 'werk-tabs', role: 'group', 'aria-label': 'Show'}, Object.entries(vues).map(([k, [name, n]]) => h('button', {type: 'button', class: `werk-tab${S.vue === k ? ' active' : ''}`, 'data-vue': k, 'data-cle': `vue-${k}`, 'aria-pressed': String(S.vue === k), onclick: () => ((S.vue = k), aller('pr'))}, name, compte(n)))),
     h('span', {class: 'grow'}), outils);
   mesure.disconnect();
   mesure.observe(barre);
@@ -764,8 +763,7 @@ async function agir(method, payload, done) {
   const key = S.cle;
   const ou = cible();
   const place = document.activeElement?.dataset.cle;
-  // Only the Comments tab shows my review. The other tabs stay as they are, unless they were drawn during an action.
-  const garde = () => S.onglet !== 'commentaires' && !document.querySelector('.corps')?.hasAttribute('data-fige');
+  const garde = () => S.onglet !== 'commentaires'; // only this tab shows my review: the others stay as they are
   S.occupe = true;
   S.d.refus = '';
   await sauver();
@@ -968,11 +966,9 @@ function panneau() {
   const stop = h('div', {role: 'status'});
   const send = bouton([S.occupe && envoi && icone('loader-circle', 13, 'tourne'), 'Post to GitHub', icone('external-link', 12)], () => envoyer(), {style: 'werk-btn-primary', 'data-action': 'envoyer', 'data-cle': 'envoyer'});
   const save = bouton('Save the text', () => agir('texte', {final: review.final}, review.final.trim() ? 'Text updated in your pending review.' : 'Text saved in Werk.'), {style: 'werk-btn-ghost', title: 'Updates your pending review on GitHub, without sending it', 'data-cle': 'garder'});
-  let dit = '';
   const check = () => {
     const list = obstacles();
-    if (dit !== list.join()) stop.replaceChildren(...(list.length ? [alerte(h('ul', null, list.map(t => h('li', null, t))))] : [])); // a screen reader only hears what changed
-    dit = list.join();
+    if (stop.textContent !== list.join('')) stop.replaceChildren(...(list.length ? [alerte(h('ul', null, list.map(t => h('li', null, t))))] : [])); // a screen reader only hears what changed
     send.disabled = S.occupe || list.length > 0;
     save.disabled = S.occupe || review.final === review.origine;
   };
