@@ -429,6 +429,19 @@ test('a file marked as viewed stays marked after a send, until it is unmarked', 
   assert.deepEqual(await vus(), {'src/b.ts': 'def'});
 });
 
+test('a review does not go out while the words typed in a comment are not on GitHub', async () => {
+  github(ouverte(21));
+  analyse(21, {comments: [COMMENT]});
+  const {rpc} = demarrer();
+  const cible = {repo: 'acme/app', number: 21};
+  const [{id}] = (await rpc.pr(cible)).review.brouillons;
+  const edits = {[id]: 'issue (blocking): my words'};
+  await rpc.brouillon({...cible, edits});
+  const {ok, erreur} = await rpc.envoyer({...cible, final: 'Fine.', decision: 'COMMENT', head: 'abc', attendu: []});
+  assert.deepEqual([ok, erreur], [false, 'An edited comment is not on GitHub yet.']);
+  assert.deepEqual((await rpc.pr(cible)).review.edits, edits);
+});
+
 test('the viewed marks are still there after a restart, and go after 60 days', async () => {
   github(...envoi('COMMENT'), RECHERCHE);
   const p = {repo: 'acme/app', number: 2};

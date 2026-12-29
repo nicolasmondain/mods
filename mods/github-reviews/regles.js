@@ -45,8 +45,8 @@
     return rows.join('\n');
   }
 
-  /** What stops the review from being sent. Empty: it can go out. `comments`: those of the pending review. */
-  function obstacles({comments, decision, final, mienne, etat}) {
+  /** What stops the review from being sent. Empty: it can go out. `comments`: those of the pending review. `edits`: the words typed that GitHub does not have, by comment. */
+  function obstacles({comments, decision, final, mienne, etat, edits = {}}) {
     const out = [];
     const own = comments.filter(c => !c.reponse);
     const non = own.filter(c => !lire(c.body).blocking).length;
@@ -59,6 +59,7 @@
     if (decision === 'APPROVE' && blocking) out.push('You cannot approve with a blocking comment.');
     if (mienne && decision !== 'COMMENT') out.push('GitHub refuses this decision on your own PR.');
     if (!String(final ?? '').trim() && (decision === 'REQUEST_CHANGES' || (decision === 'COMMENT' && !comments.length))) out.push('The final text is empty.');
+    if (Object.keys(edits).length) out.push('An edited comment is not on GitHub yet.');
     return out;
   }
 

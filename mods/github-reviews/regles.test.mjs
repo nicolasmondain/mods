@@ -61,6 +61,7 @@ test('nothing goes out while a rule is not met', () => {
   assert.equal(R.obstacles({...ok, final: ' '}).length, 1);
   assert.equal(R.obstacles({...ok, etat: 'MERGED'}).length, 1);
   assert.equal(R.obstacles({...ok, mienne: true}).length, 1);
+  assert.deepEqual(R.obstacles({...ok, edits: {C_1: 'issue (blocking): y'}}), ['An edited comment is not on GitHub yet.']);
   assert.deepEqual(R.obstacles({comments: [], decision: 'APPROVE', final: '', etat: 'OPEN'}), []);
   assert.deepEqual(R.obstacles({...ok, comments: [c('Done, thanks', {reponse: true})]}), []);
 });

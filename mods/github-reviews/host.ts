@@ -615,7 +615,7 @@ export default {
       if (shown !== JSON.stringify(now.comments.map((x: any) => [x.id, x.body]).sort())) throw new Error('Your review changed on GitHub after it was shown here. Reload the PR.');
       if (p.head !== pr.headRefOid) throw new Error('The PR has a new commit since it was shown here. Reload it before sending.');
       const final = String(p.final ?? '').trim();
-      const stop = R.obstacles({comments: now.comments, decision: p.decision, final, mienne: pr.author?.login === (await me()), etat: pr.state});
+      const stop = R.obstacles({comments: now.comments, decision: p.decision, final, mienne: pr.author?.login === (await me()), etat: pr.state, edits: now.edits});
       if (stop.length) throw new Error(stop.join(' '));
       if (p.essai) return {essai: {via: pending ? 'submitPullRequestReview' : 'addPullRequestReview', event: p.decision, body: final, comments: now.comments.length}};
       if (pending) await gql('mutation($id:ID!,$e:PullRequestReviewEvent!,$b:String){submitPullRequestReview(input:{pullRequestReviewId:$id,event:$e,body:$b}){clientMutationId}}', {id: pending.id, e: p.decision, b: final});

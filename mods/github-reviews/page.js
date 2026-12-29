@@ -938,13 +938,7 @@ function vueCommentaires() {
 
 // --- The "Review changes" window ------------------------------------------------------------------------------------
 
-/** What stops the review from being sent, the edits that GitHub does not have included. */
-function obstacles() {
-  const {review, pr} = S.d;
-  const list = R.obstacles({comments: review.comments, decision: review.decision, final: review.final, mienne: pr.mienne, etat: pr.state});
-  if (modifie()) list.push('An edited comment is not on GitHub yet.');
-  return list;
-}
+const obstacles = () => R.obstacles({...S.d.review, mienne: S.d.pr.mienne, etat: S.d.pr.state});
 
 /** Opens or closes the window. The page is not drawn again, so the reader keeps their place. `focus`: back to what opened it. */
 function fenetre(ouverte, focus = true) {
