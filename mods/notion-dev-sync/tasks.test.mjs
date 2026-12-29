@@ -33,7 +33,7 @@ const features = count => Array.from({length: count}, (_, i) => feature(i + 1));
 /** Starts the mod on a made-up Werk and a made-up Notion, and waits for its first check. */
 async function start({threads = [], stored = new Map(), settings = SETTINGS, ...given} = {}) {
   save(settings);
-  const werk = {features: features(2), requests: [], pages: {}, projects: PROJECTS, threads, stored, methods: {}, pills: new Map(), tools: new Set(), queries: [], read: [], lists: [], opened: [], notices: [], ...given};
+  const werk = {features: features(2), requests: [], pages: {}, projects: PROJECTS, threads, stored, methods: {}, pills: new Map(), tools: new Set(), queries: [], read: [], lists: [], opened: [], notices: [], told: [], ...given};
   mod.onStart({
     modId: 'notion-dev-sync',
     folderPath: join(home, 'notion-dev-sync'),
@@ -41,22 +41,26 @@ async function start({threads = [], stored = new Map(), settings = SETTINGS, ...
     mcp: {
       async call(server, tool, {id, data}) {
         werk.tools.add(`${server}/${tool}`);
-        if (werk.offline) throw new Error('Notion is offline');
+        if (werk.offline) return {ok: false, text: '', error: 'Notion is offline'};
         if (tool === 'notion-fetch') {
           werk.read.push(id);
           await werk.waitForPage;
-          return {ok: true, text: `<properties>${JSON.stringify(werk.pages[id] ?? {Stage: 'Done'})}</properties>`};
+          const {ok = true, database = 'collection://features', ...page} = werk.pages[id] ?? {Stage: 'Done'};
+          if (!ok) return {ok, text: '', ...page};
+          return {ok, text: JSON.stringify({text: `<parent-data-source url="${database}"/>\n<properties>\n${JSON.stringify(page)}\n</properties>`})};
         }
         await werk.waitFor;
         werk.queries.push(data);
-        const results = data.data_source_url === 'collection://features' ? werk.features : werk.requests;
-        return {ok: true, text: '', structuredContent: {results, has_more: false}};
+        const rows = data.data_source_url === 'collection://features' ? werk.features : werk.requests;
+        const to = Number(data.start_cursor ?? 0) + data.limit;
+        const has_more = to < rows.length;
+        return {ok: true, text: JSON.stringify({results: rows.slice(to - data.limit, to), has_more, next_cursor: has_more ? String(to) : null})};
       },
     },
     workspace: {workspaces: () => werk.projects, threads: () => werk.threads},
     rpc: {handle: (method, fn) => (werk.methods[method] = fn)},
     ui: {
-      registerRailPage: page => (werk.page = page),
+      registerRailPage() {},
       registerWorkspaceMenu: menu => (werk.menu = menu),
       setStatusPill(id, pill) {
         if (!pill) return werk.pills.delete(id);
@@ -72,7 +76,7 @@ async function start({threads = [], stored = new Map(), settings = SETTINGS, ...
       openExternal: async url => werk.opened.push(url),
       openThread: async id => werk.opened.push(id),
     },
-    emit: () => {},
+    emit: name => werk.told.push(name),
     log: {warn() {}},
   });
   await idle(werk);
@@ -164,6 +168,106 @@ test('the last task leaves the list too, once it is closed in Notion', async () 
   assert.deepEqual(buttons(werk), {});
 });
 
+test('a page that Notion no longer finds is gone once it is missing twice', async () => {
+  const werk = await start();
+  werk.features = [feature(2)];
+  werk.pages[idOf(1)] = {ok: false, text: '{"code":"object_not_found"}'};
+  await recheck(werk);
+  assert.deepEqual(details(view(werk).groups.check), ['Feature · Page not found, to be confirmed']);
+  await recheck(werk);
+  assert.deepEqual(details(view(werk).groups.gone), ['Feature · Page deleted or access lost']);
+});
+
+test('a page that cannot be read is tried again, and is not an absence', async () => {
+  const werk = await start();
+  werk.features = [feature(2)];
+  werk.pages[idOf(1)] = {ok: false, error: 'timed out'};
+  await recheck(werk);
+  assert.deepEqual(details(view(werk).groups.check), ['Feature · Could not be read, will try again']);
+  werk.pages[idOf(1)] = {Stage: 'To do', Owner: ['user://me']};
+  await recheck(werk);
+  assert.deepEqual(details(view(werk).groups.check), ['Feature · Page missing from the database, to be confirmed']);
+});
+
+test('a page moved to another database is not said to be given to someone else', async () => {
+  const werk = await start();
+  werk.features = [feature(2)];
+  werk.pages[idOf(1)] = {database: 'collection://elsewhere', Phase: 'To do', Assignee: ['user://me']};
+  await recheck(werk);
+  assert.deepEqual(details(view(werk).groups.check), ['Feature · Page missing from the database, to be confirmed']);
+});
+
+test('a task that came back and leaves again is read again', async () => {
+  const werk = await start();
+  for (const Stage of ['Done', 'Dropped']) {
+    werk.pages[idOf(1)] = {Stage};
+    werk.features = [feature(2)];
+    await recheck(werk);
+    assert.deepEqual(details(view(werk).groups.closed), ['Feature · Closed in Notion: ' + Stage]);
+    werk.features = features(2);
+    await recheck(werk);
+  }
+});
+
+test('a mod that is stopped reads no other page', async () => {
+  const werk = await start({features: features(4)});
+  werk.features = [feature(4)];
+  let release;
+  werk.waitForPage = new Promise(resolve => (release = resolve));
+  werk.methods.check();
+  await new Promise(setImmediate);
+  mod.onStop();
+  release();
+  await idle(werk);
+  assert.equal(werk.read.length, 1);
+});
+
+test('a list longer than one answer of Notion is read to its end', async () => {
+  const werk = await start({features: features(101)});
+  assert.deepEqual(buttons(werk), {[SHOP]: '101 Notion tasks'});
+});
+
+test('a link to a task is found however the other app writes it', async () => {
+  const settings = {...SETTINGS, startedElsewhere: {name: 'Other app', file: '~/links.txt'}};
+  for (const link of [
+    `"https://www.notion.so/Task-1-${idOf(1)}?pvs=4"`,
+    `[Task 1](https://www.notion.so/Task-1-${idOf(1)})`,
+    `<https://www.notion.so/${idOf(1)}>`,
+    `Started: https://www.notion.so/${idOf(1)}.`,
+    `"https:\\/\\/www.notion.so\\/${idOf(1)}"`,
+    `https://www.notion.so/${idOf(9)}?v=${idOf(8)}&p=${idOf(1)}&pm=s`,
+    `https://www.notion.so/${idOf(1)},https://www.notion.so/${idOf(9)}`,
+  ]) {
+    writeFileSync(join(home, 'links.txt'), link);
+    assert.deepEqual(chosen(await start({settings})), {'Task 2': 'shop'}, link);
+    mod.onStop();
+  }
+});
+
+test('the page is told when a check ends, even a failed one, and when a choice is saved', async () => {
+  const werk = await start();
+  for (const offline of [false, true]) {
+    Object.assign(werk, {offline, told: []});
+    await recheck(werk);
+    assert.deepEqual(werk.told, ['updated']);
+  }
+  choose(werk, 1, 'website');
+  assert.deepEqual(werk.told, ['updated', 'updated']);
+});
+
+test('Notion is checked every five minutes, until the mod stops', async t => {
+  t.mock.timers.enable({apis: ['setInterval']});
+  const werk = await start();
+  const fiveMinutes = () => (t.mock.timers.tick(5 * 60_000), idle(werk));
+  werk.features = features(1);
+  await fiveMinutes();
+  assert.deepEqual(buttons(werk), {[SHOP]: '1 Notion task'});
+  mod.onStop();
+  const asked = werk.queries.length;
+  await fiveMinutes();
+  assert.equal(werk.queries.length, asked);
+});
+
 test('the default project has a button of its own, and the others keep theirs until they have no task left', async () => {
   const first = await start({features: features(5)});
   for (const [n, project] of [[5, 'mobile'], [4, 'billing'], [3, 'docs'], [2, 'website']]) choose(first, n, project);
@@ -208,20 +312,22 @@ test('choosing a task in the list opens its Notion page and nothing else', async
 });
 
 test('a list stays within the limits of n8n Werk, and says when it is cut', async () => {
-  const long = {...feature(1), Summary: 'x'.repeat(200)};
+  const long = {...feature(1), Summary: 'x'.repeat(5_000)};
   const werk = await start({features: [long, ...features(52).slice(1)]});
   await werk.methods.list({projectId: SHOP});
   const [{message, options}] = werk.lists;
   assert.equal(options.length, 50);
   assert.match(message, /first 50 of 52/);
   assert.equal(options[0].label, 'x'.repeat(119) + '…');
+  assert.equal(view(werk).groups.start[0].title.length, 2_000);
 });
 
 test('a task with a card is in no list, has the project of its card and opens it', async () => {
   const werk = await start({threads: [{id: 'card', workspaceId: 'website'}]});
   assert.equal(werk.methods.attach({id: idOf(1), threadId: 'nowhere'}).ok, false);
   assert.equal(werk.methods.attach({id: idOf(9), threadId: 'card'}).ok, false);
-  assert.deepEqual(werk.methods.attach({id: idOf(1), threadId: 'card'}), {ok: true});
+  const dashed = idOf(1).replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+  assert.deepEqual(werk.methods.attach({id: dashed, threadId: 'card'}), {ok: true});
   assert.deepEqual(chosen(werk), {'Task 2': 'shop'});
   assert.deepEqual(buttons(werk), {[SHOP]: '1 Notion task'});
   assert.equal(choose(werk, 1, 'billing').ok, false);
@@ -240,6 +346,7 @@ test('a task whose card was deleted is to start again, in the project chosen bef
   const werk = await start({threads: [{id: 'card', workspaceId: 'website'}]});
   choose(werk, 1, 'billing');
   werk.methods.attach({id: idOf(1), threadId: 'card'});
+  assert.equal(view(werk).groups.board[0].projectName, 'website');
   werk.threads = [];
   assert.equal((await werk.methods.open({id: idOf(1)})).ok, false);
   assert.deepEqual(chosen(werk), {'Task 1': 'billing', 'Task 2': 'shop'});
@@ -311,7 +418,7 @@ test('each database is read with its own names, from the settings', async () => 
 });
 
 test('without settings, nothing is asked to Notion and the page names the file to create', async () => {
-  const werk = await start({settings: null, stored: new Map([['pills', ['docs', 'billing']]])});
+  const werk = await start({settings: null, stored: new Map([['pills', ['docs', 'billing']], ['last', {at: 1, decisions: []}]])});
   const {at, error, groups} = view(werk);
   assert.equal(werk.tools.size, 0);
   assert.equal(at, null);
@@ -331,10 +438,11 @@ test('a mistake in the settings is named, and the list stays as it was', async (
   const werk = await start();
   for (const [settings, said] of [
     ['{"me": ', /could not be read/],
-    [{...SETTINGS, me: ' '}, /"me" must be a text/],
+    [{...SETTINGS, me: 'me@example.com'}, /"me" must be an address that starts with user:/],
     [{...SETTINGS, databases: {}}, /"databases" must be/],
     [{...SETTINGS, databases: {feature: {...db, url: 'https://www.notion.so/features'}}}, /"databases\.feature\.url" must be an address that starts with collection:/],
     [{...SETTINGS, databases: {feature: {...db, ready: []}}}, /"databases\.feature\.ready" must be/],
+    [{...SETTINGS, databases: {feature: db, again: db}}, /"databases\.again\.url" must be used once/],
     [{...SETTINGS, databases: {feature: {...db, ignore: {property: 'Kind'}}}}, /"databases\.feature\.ignore\.values" must be/],
     [{...SETTINGS, startedElsewhere: {name: 'Other app'}}, /"startedElsewhere\.file" must be/],
   ]) {
@@ -348,6 +456,7 @@ test('a mistake in the settings is named, and the list stays as it was', async (
 test('a default project that Werk does not have leaves its tasks waiting for one', async () => {
   const werk = await start({settings: {...SETTINGS, defaultProject: 'shopp'}});
   assert.deepEqual(view(werk).groups.start.map(t => [t.projectName, t.missing]), [['shopp', true], ['shopp', true]]);
+  assert.match(view(werk).warning, /"defaultProject"/);
   assert.deepEqual(buttons(werk), {});
 });
 
@@ -364,9 +473,9 @@ test('a task is not to start when it is ignored, or already started in the other
   const other = join(home, 'other-app.json');
   writeFileSync(other, JSON.stringify({cards: [{link: `https://www.notion.so/Task-1-${idOf(1)}?pvs=4`}]}));
   const settings = {...SETTINGS, startedElsewhere: {name: 'Other app', file: '~/other-app.json'}};
-  const werk = await start({settings, features: [feature(1), feature(2), feature(3, 'To do', ['Time off'])]});
+  const werk = await start({settings, features: [feature(1), feature(2), feature(3, 'To do', ['Time off']), {...feature(4), Kind: 'Time off'}]});
   assert.deepEqual(chosen(werk), {'Task 2': 'shop'});
-  assert.deepEqual(details(view(werk).groups.later), ['Feature · Already started in Other app', 'Feature · Ignored: Time off']);
+  assert.deepEqual(details(view(werk).groups.later), ['Feature · Already started in Other app', 'Feature · Ignored: Time off', 'Feature · Ignored: Time off']);
   assert.equal(view(werk).warning, null);
   rmSync(other);
   await recheck(werk);

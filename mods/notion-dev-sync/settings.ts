@@ -45,7 +45,8 @@ export function readSettings(file: string): Settings {
   };
   const needTexts = (part: any, path: string, names: string[]) => names.forEach(name => need(isText(part?.[name]), path + name, 'a text'));
 
-  needTexts(s, '', ['me', 'defaultProject']);
+  needTexts(s, '', ['defaultProject']);
+  need(/^user:\/\/\S+$/.test(s.me), 'me', 'an address that starts with user://');
   const databases = Object.entries<any>(s.databases ?? {});
   need(databases.length > 0, 'databases', 'a group of at least one database');
 
@@ -53,6 +54,7 @@ export function readSettings(file: string): Settings {
     const path = `databases.${key}.`;
     needTexts(db, path, ['label', 'title', 'person', 'status']);
     need(/^collection:\/\/./.test(db.url), `${path}url`, 'an address that starts with collection://');
+    need(databases.find(([, other]) => other?.url === db.url)?.[1] === db, `${path}url`, 'used once: a database has one entry');
     for (const name of ['ready', 'closed']) need(isList(db[name]), path + name, 'a list of statuses');
     if (db.ignore) {
       needTexts(db.ignore, `${path}ignore.`, ['property']);

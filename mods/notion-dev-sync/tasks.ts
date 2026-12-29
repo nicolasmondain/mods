@@ -25,7 +25,7 @@ export function groupTasks(decisions: Decision[], choices: Record<string, Choice
     const projectId = card?.workspaceId ?? choice.projectId ?? byDefault?.id ?? '';
     const project = projects.find(p => p.id === projectId);
     // On a card, the reason not to start says nothing: its status in Notion does.
-    const state = card && (action === 'import' || action === 'skip') ? ticket.status || why : why;
+    const state = card && action === 'skip' ? ticket.status || why : why;
 
     groups[card ? 'board' : GROUPS[action]].push({
       id: ticket.id,

@@ -17,6 +17,8 @@ const EVERY_MS = 5 * 60_000;
 // n8n Werk's own limits for a list and for its lines.
 const MAX_LISTED = 50;
 const MAX_LABEL = 120;
+// Cleaning a much longer title would freeze n8n Werk for seconds.
+const MAX_TITLE = 2_000;
 
 const pageId = (url: string) => /([0-9a-f]{32})(?:[?#]|$)/i.exec(url.replace(/-/g, ''))?.[1]?.toLowerCase() ?? null;
 
@@ -52,20 +54,23 @@ function decideGone(k: Known): Decision {
 }
 
 function readPage(text: string, db: Database, me: string): {reason: Gone; status?: string} {
-  const raw = /<properties>\s*([\s\S]*?)\s*<\/properties>/.exec(text)?.[1];
-  if (!raw) return {reason: 'unknown'};
   let p: any;
-  try { p = JSON.parse(raw); } catch { return {reason: 'unknown'}; }
+  try { p = JSON.parse(text.split('<properties>', 2)[1]?.split('</properties>', 1)[0] ?? ''); } catch { return {reason: 'unknown'}; }
   const status = String(p[db.status] ?? '');
   if (db.closed.includes(status)) return {reason: 'closed', status};
-  return {reason: JSON.stringify(p[db.person] ?? '').includes(me) ? 'left-database' : 'reassigned', status};
+  // In another database the properties have other names: they don't say who has the task.
+  const database = /<parent-data-source url="([^"]+)"/.exec(text)?.[1] ?? db.url;
+  const mine = JSON.stringify(p[db.person] ?? '').includes(me);
+  return {reason: mine || database !== db.url ? 'left-database' : 'reassigned', status};
 }
 
 /** The tasks another app has: the pages its file links to. */
 function linkedPages(file: string): Set<string> {
-  const text = readFileSync(file.replace(/^~(?=[\\/])/, () => homedir()), 'utf8');
-  const urls = text.match(/https:\/\/[^"\\\s]*notion\.(?:so|com)[^"\\\s]*/g) ?? [];
-  return new Set(urls.map(pageId).filter((x): x is string => !!x));
+  const text = readFileSync(file.replace(/^~(?=[\\/])/, () => homedir()), 'utf8').replaceAll('\\/', '/');
+  const urls = text.match(/https:\/\/[^"'\\\s<>()[\],]*notion\.(?:so|site|com)[^"'\\\s<>()[\],]*/g) ?? [];
+  // In a link copied from a side peek, `p` is the page and the rest is what is behind it.
+  const page = (url: string) => pageId(/[?&]p=([0-9a-f-]{32,36})/i.exec(url)?.[1] ?? url.replace(/[.;:!]+$/, ''));
+  return new Set(urls.map(page).filter((x): x is string => !!x));
 }
 
 let stop = () => {};
@@ -97,7 +102,7 @@ export default {
           const id = pageId(String(row.url ?? ''));
           if (!id) throw new Error('Notion row without a page ID');
           const ignored = ignore && valuesOf(row[ignore.property]).find(v => ignore.values.includes(v));
-          out.push({id, kind, url: row.url, status: row[status] ?? '', ignored, title: cleanTitle(String(row[title] ?? '')).trim() || 'Untitled'});
+          out.push({id, kind, url: row.url, status: row[status] ?? '', ignored, title: cleanTitle(String(row[title] ?? '').slice(0, MAX_TITLE)).trim() || 'Untitled'});
         }
         cursor = page.has_more ? page.next_cursor : undefined;
       } while (cursor);
@@ -114,7 +119,7 @@ export default {
 
     async function check() {
       try {
-        // Read each time: a correction counts from the next check, and a mistake leaves the last good settings in place.
+        // Read each time, and a mistake leaves the last good settings in place.
         const current = (settings = readSettings(file));
         const {databases, startedElsewhere} = current;
         const known: Record<string, Known> = Object.fromEntries(Object.entries<Known>(ctx.storage.get('known') ?? {}).filter(([, k]) => databases[k.kind]));
@@ -128,6 +133,7 @@ export default {
         }
         for (const t of open.values()) known[t.id] = {...t, missing: 0};
         for (const k of Object.values(known)) {
+          if (stopped) return;
           // Once it is sure that a page is gone, only the open list can bring it back: it is not read again.
           if (open.has(k.id) || decideGone(k).action !== 'wait') continue;
           const seen = await inspect(k, current);
@@ -153,7 +159,8 @@ export default {
     // Kept apart from `known`, which a check copies when it starts and writes back when it ends.
     const choices = (): Record<string, Choice> => ctx.storage.get('tasks') ?? {};
     const groups = () => (settings ? groupTasks(last.decisions, choices(), projects(), ctx.workspace.threads(), settings) : noGroups());
-    const view = () => ({at: (settings && last.at) ?? null, error: last.error ?? null, warning: last.warning ?? null,
+    const noDefault = () => settings && !defaultIn(projects(), settings) && `n8n Werk has no project named "${settings.defaultProject}". Correct "defaultProject" in ${ctx.modId}.json.`;
+    const view = () => ({at: (settings && last.at) ?? null, error: last.error ?? null, warning: [last.warning, noDefault()].filter(Boolean).join('\n') || null,
       reading: running !== null, projects: projects(), groups: groups()});
     // Refusals are returned, not thrown: n8n Werk turns a mod off after three errors in a row.
     const refuse = (error: string) => ({ok: false, error});
@@ -171,7 +178,7 @@ export default {
           label: `${count} Notion task${count > 1 ? 's' : ''}`, detail: `To start in ${name}`, rpcMethod: 'list', rpcPayload: {projectId}});
       }
       drawn = [...buttons.keys()];
-      ctx.emit('updated', {at: Date.now()});
+      ctx.emit('updated');
     }
 
     function save(id: string, change: Choice) {
@@ -223,7 +230,7 @@ export default {
     // The page doesn't wait for the check: `updated` tells it when it ends.
     ctx.rpc.handle('check', () => { void run(); return view(); });
     ctx.rpc.handle('choose', (p: any) => choose(p?.id, p?.projectId));
-    ctx.rpc.handle('attach', (p: any) => attach(p?.id, p?.threadId));
+    ctx.rpc.handle('attach', (p: any) => attach(pageId(String(p?.id)) ?? '', p?.threadId));
     ctx.rpc.handle('open', (p: any) => openCard(p?.id));
     ctx.rpc.handle('list', (p: any) => openList(p?.projectId));
     ctx.ui.registerRailPage({id: 'main', title: 'Notion Dev', icon: 'list-checks', htmlFile: 'page.html'});
