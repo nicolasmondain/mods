@@ -260,8 +260,6 @@ async function boot() {
     document.body.innerHTML = p.body;
     add('script', JSON.stringify({imports: p.imports}), 'importmap');
     for (const js of p.scripts) add('script', js);
-    // These scripts wait for the page to finish loading, which has already happened here.
-    document.dispatchEvent(new Event('DOMContentLoaded'));
     for (const name of p.entries) add('script', `import ${JSON.stringify(name)};`, 'module');
   }
   await wait();
