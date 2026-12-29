@@ -1,0 +1,57 @@
+# GitHub reviews
+
+A page in the left rail of n8n Werk for the pull request reviews you give: read the PR, understand it, check your comments, then send the review.
+
+The list shows open, non-draft PRs created in the last month where your review is requested or already drafted. Reviews you have sent disappear from it.
+
+## Before you start
+
+- [GitHub CLI](https://cli.github.com), signed in with `gh auth login`. The mod reads and writes on GitHub with that account.
+- Optional: [Claude Code](https://code.claude.com), signed in, for the analysis.
+- Optional: [Adorno](https://github.com/nicolasmondain/adorno). If it has already reviewed a PR on this computer, its analysis and draft comments show up too.
+
+There is no token to enter. To install the mod, follow the [steps in the main README](../../README.md#install-a-mod).
+
+## Use it
+
+Open **GitHub: reviews (given)** in the left rail and pick a PR.
+
+- **In progress**: you have a pending review on GitHub that is not sent yet.
+- **Requested**: your review is requested and there is no pending review.
+
+Each PR has three tabs:
+
+- **PR**: the description, conversation, commits, checks and changed files.
+- **Analysis**: what changes for the product, and how the code does it. It runs when you ask for it.
+- **Comments**: each comment with its code, to edit, mark as ready or delete, then the final text and the decision (comment, request changes or approve).
+
+## Review rules
+
+- Comments follow [Conventional Comments](https://conventionalcomments.org), such as `issue (blocking): …`.
+- Only blocking comments are posted on the code. The others become a short list in the final text, each cut to its first sentence.
+- Every comment must be marked as ready before the review can be sent.
+- You cannot approve a PR while a blocking comment remains.
+- Sending stops if the PR or your review changed since you opened it.
+
+Pending comments stay visible to you alone until you send the review. **Editing or deleting a comment you already published changes it on GitHub right away.**
+
+## Limits
+
+- It works with github.com only.
+- The list reads up to 60 requested PRs and 60 reviewed PRs.
+- The analysis skips part of very large diffs, and says so.
+- The final send has only been tried as a dry run so far.
+- Tested on macOS with n8n Werk 0.1.111. Windows and Linux are untested.
+
+## Permissions and data
+
+- `ui.slots`: show the page.
+- `network`: load the images of a PR from GitHub.
+
+The mod also runs `gh` and `claude` on your computer, and reads `~/.adorno` if it exists. The analysis sends the PR's title, description and diff to Claude through your Claude Code account, and uses its quota or credit. Check that you may do this with private code.
+
+## Tests
+
+```sh
+node --test regles.test.mjs
+```
