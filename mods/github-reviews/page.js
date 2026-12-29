@@ -8,7 +8,7 @@ const GROUPES = {statut: 'By status', depot: 'By project'};
 const DECISIONS = {COMMENT: 'Comment', REQUEST_CHANGES: 'Request changes', APPROVE: 'Approved'};
 const ETATS = {APPROVED: ['Approved', 'good'], CHANGES_REQUESTED: ['Changes requested', 'bad'], COMMENTED: ['Commented', ''], DISMISSED: ['Dismissed', ''], PENDING: ['Pending', 'warn']};
 
-const S = {prs: [], groupe: 'statut', filtre: 'tout', replies: new Set(), cherche: '', chargement: false, erreur: '', cle: null, d: null, onglet: 'commentaires', vue: 'conversation', fichiers: null, occupe: false};
+const S = {prs: [], groupe: 'statut', filtre: 'tout', replies: new Set(), choix: [], gens: {personnes: [], equipes: [], erreurs: [], lecture: true}, cherche: '', chargement: false, erreur: '', cle: null, d: null, onglet: 'commentaires', vue: 'conversation', fichiers: null, occupe: false};
 
 // --- Small helpers ---------------------------------------------------------------------------------------------------
 
@@ -154,7 +154,8 @@ function groupe(name, list) {
 
 function dessinerPrs() {
   const words = S.cherche.toLowerCase().split(/\s+/).filter(Boolean);
-  const kept = S.prs.filter(p => (S.filtre === 'tout' || p.status === S.filtre) && words.every(w => `${p.title} ${p.repo} #${p.number} ${p.author}`.toLowerCase().includes(w)));
+  const authors = R.auteurs(S.choix, S.gens);
+  const kept = S.prs.filter(p => (S.filtre === 'tout' || p.status === S.filtre) && (!authors || authors.has(p.author)) && words.every(w => `${p.title} ${p.repo} #${p.number} ${p.author}`.toLowerCase().includes(w)));
   const groups = new Map(S.groupe === 'statut' ? Object.values(STATUTS).map(n => [n, []]) : []);
   const order = Object.keys(STATUTS);
   if (S.groupe === 'depot') kept.sort((a, b) => a.repo.localeCompare(b.repo) || order.indexOf(a.status) - order.indexOf(b.status));
@@ -172,6 +173,115 @@ function dessinerPrs() {
   box.scrollTop = top;
 }
 
+const LIGNES = 50; // shortcut: 50 squads and 50 people shown at once, typing finds the others; page the list if scrolling it becomes a need
+const estSquad = id => id.includes('/');
+const nomDe = id => S.gens.equipes.find(e => e.cle === id)?.nom ?? S.gens.personnes.find(p => p.login === id)?.nom ?? id;
+let suivreGens = () => {};
+
+/** What the mod knows of the squads and people. It reads GitHub in the background, then sends a `gens` event. */
+async function chargerGens(p) {
+  try {
+    S.gens = await rpc('gens', p);
+  } catch (e) {
+    S.gens = {...S.gens, erreurs: [e.message], lecture: false};
+  }
+  suivreGens();
+  dessinerPrs();
+}
+
+/** The field that suggests squads and people, then the chosen ones, each with a button to remove it. */
+function champGens() {
+  let list = [];
+  let at = 0;
+  const rows = h('div', {role: 'listbox', id: 'gens', 'aria-label': 'Squads and people'});
+  const notes = h('div', {role: 'status', class: 'muted'});
+  const box = h('div', {class: 'gens', hidden: true, onmousedown: e => e.preventDefault()}, rows, notes); // a click leaves the focus in the field
+  const chips = h('div', {class: 'puces', role: 'group', 'aria-label': 'Chosen squads and people'});
+
+  const marquer = i => {
+    at = i;
+    const options = rows.querySelectorAll('[role=option]');
+    options.forEach((o, n) => o.setAttribute('aria-selected', String(n === at)));
+    if (options[at]) input.setAttribute('aria-activedescendant', options[at].id);
+    else input.removeAttribute('aria-activedescendant');
+  };
+  const voir = () => rows.querySelector('[aria-selected=true]')?.scrollIntoView({block: 'nearest'});
+  const option = x => {
+    const n = list.indexOf(x);
+    return h('div', {role: 'option', id: `gens-${n}`, onclick: () => choisir(x.id), onmousemove: () => n !== at && marquer(n)},
+      h('b', null, x.nom), h('span', {class: 'muted grow'}, x.detail !== x.nom && x.detail), x.prs > 0 && h('span', {class: 'muted'}, s(x.prs, 'PR')));
+  };
+  /** Opens the suggestions, or redraws them. `garde`: the one to leave highlighted if it is still there. */
+  const montrer = garde => {
+    const all = R.suggestions(S.gens, S.prs, S.choix, input.value);
+    const groups = [['Squads', all.filter(x => estSquad(x.id))], ['People', all.filter(x => !estSquad(x.id))]].map(([name, l]) => [name, l.slice(0, LIGNES)]).filter(([, l]) => l.length);
+    list = groups.flatMap(([, l]) => l);
+    rows.replaceChildren(...groups.map(([name, l]) => h('div', {role: 'group', 'aria-labelledby': `gens-${name}`}, h('div', {role: 'presentation', id: `gens-${name}`, class: 'titre'}, name), l.map(option))));
+    const more = all.length - list.length;
+    notes.replaceChildren(...[
+      S.gens.lecture ? 'Loading squads and people from GitHub…' : !all.length && 'No squad or person matches.',
+      more > 0 && `${more} more: type a name to find them.`,
+      ...S.gens.erreurs,
+    ].filter(Boolean).map(t => h('p', null, t)));
+    box.hidden = false;
+    input.setAttribute('aria-expanded', String(list.length > 0));
+    marquer(Math.max(0, list.findIndex(x => x.id === garde)));
+    voir();
+  };
+  const fermer = () => {
+    box.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+  };
+
+  const poser = ids => {
+    S.choix = ids;
+    garderVue();
+    suivreGens();
+    dessinerPrs();
+  };
+  const choisir = id => {
+    input.value = '';
+    fermer();
+    poser([...S.choix, id]);
+  };
+  const retirer = id => {
+    input.focus();
+    poser(S.choix.filter(x => x !== id));
+  };
+
+  const touche = e => {
+    if (e.isComposing) return;
+    const step = {ArrowDown: 1, ArrowUp: -1}[e.key];
+    if (step) {
+      e.preventDefault();
+      if (box.hidden) montrer();
+      else if (list.length) {
+        marquer((at + step + list.length) % list.length);
+        voir();
+      }
+    } else if (e.key === 'Enter' && !box.hidden && list[at]) {
+      e.preventDefault();
+      choisir(list[at].id);
+    } else if (e.key === 'Escape') {
+      if (box.hidden) input.value = '';
+      fermer();
+    } else if (e.key === 'Backspace' && !input.value && S.choix.length) retirer(S.choix.at(-1));
+  };
+  const input = h('input', {
+    class: 'werk-input', type: 'text', role: 'combobox', placeholder: 'Squad or person', 'aria-label': 'Filter by squad or person', 'aria-autocomplete': 'list',
+    'aria-expanded': 'false', 'aria-controls': 'gens', autocomplete: 'off', spellcheck: 'false',
+    oninput: () => montrer(), onclick: () => box.hidden && montrer(), onblur: fermer, onkeydown: touche,
+  });
+
+  suivreGens = () => {
+    chips.replaceChildren(...S.choix.map(id => h('span', {class: 'werk-badge', title: id}, h('span', null, nomDe(id)), h('button', {type: 'button', 'aria-label': `Remove ${nomDe(id)}`, onclick: () => retirer(id)}, h('werk-icon', {name: 'x', size: '12'})))));
+    if (!box.hidden) montrer(list[at]?.id);
+  };
+  suivreGens();
+  return [h('div', {class: 'choisir'}, input, box), chips];
+}
+
 function dessinerListe() {
   const choix = (key, items, label) => h('select', {class: 'werk-select', 'aria-label': label, 'data-choix': key, onchange: e => {
     S[key] = e.target.value;
@@ -180,9 +290,10 @@ function dessinerListe() {
   }}, Object.entries(items).map(([k, n]) => h('option', {value: k, selected: S[key] === k}, n)));
   $('liste').replaceChildren(
     h('div', {class: 'outils'},
-      h('div', {class: 'row'}, h('h1', {class: 'grow'}, 'Reviews given'), bouton('Refresh', () => charger(), {style: 'werk-btn-sm', id: 'actualiser'})),
+      h('div', {class: 'row'}, h('h1', {class: 'grow'}, 'Reviews given'), bouton('Refresh', () => (chargerGens({relire: true}), charger()), {style: 'werk-btn-sm', id: 'actualiser'})),
       h('input', {class: 'werk-input', type: 'search', placeholder: 'Title, repo, author, number', 'aria-label': 'Search for a PR', value: S.cherche, oninput: e => ((S.cherche = e.target.value), dessinerPrs())}),
-      h('div', {class: 'filtres'}, choix('filtre', FILTRES, 'Filter by status'), choix('groupe', GROUPES, 'Group by'))),
+      h('div', {class: 'filtres'}, choix('filtre', FILTRES, 'Filter by status'), choix('groupe', GROUPES, 'Group by')),
+      champGens()),
     h('div', {class: 'prs'}));
   dessinerPrs();
 }
@@ -547,10 +658,12 @@ function apercu() {
 
 mod.onEvent((event, data) => {
   if (event === 'analyse' && data?.key === S.cle && S.d) void analyser(false);
+  if (event === 'gens') void chargerGens({cache: true});
 });
 window.addEventListener('pagehide', () => void sauver());
 $('detail').append(h('div', {class: 'werk-empty', style: 'height:60vh'}, 'Pick a review from the list.'));
 dessinerListe();
+void chargerGens({});
 rpc('liste', {cache: true}).then(({prs, vue}) => {
   S.prs = prs;
   if (vue.filtre in FILTRES) S.filtre = vue.filtre;

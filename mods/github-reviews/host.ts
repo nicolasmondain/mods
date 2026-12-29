@@ -212,6 +212,45 @@ async function fetchPr(r: Ref) {
 const fileLink = (r: Ref, path: string, line?: number | null) =>
   `https://github.com/${r.repo}/pull/${r.number}/files#diff-${createHash('sha256').update(path).digest('hex')}${line ? `R${line}` : ''}`;
 
+// --- Squads and people of my organizations -----------------------------------------------------------------------------
+
+type Org = {login: string; personnes: {login: string; nom: string | null}[]; equipes: {cle: string; nom: string; membres: string[]}[]; erreur?: string};
+const GENS_MS = 24 * 3_600_000;
+const INFO = 'pageInfo{hasNextPage endCursor}';
+
+/** Every node of a GitHub list, page after page. A node is null when GitHub refuses it. */
+async function tout(lire: (after: string | null) => Promise<any>, after: string | null = null): Promise<any[]> {
+  const {nodes, pageInfo} = await lire(after);
+  return [...nodes, ...(pageInfo.hasNextPage ? await tout(lire, pageInfo.endCursor) : [])];
+}
+
+async function fetchOrg(o: string): Promise<Org> {
+  const [people, teams] = await Promise.all([
+    tout(c => gql(`query($o:String!,$c:String){organization(login:$o){membersWithRole(first:100,after:$c){${INFO} nodes{login name}}}}`, {o, c}).then(d => d.organization.membersWithRole)),
+    tout(c => gql(`query($o:String!,$c:String){organization(login:$o){teams(first:50,after:$c){${INFO} nodes{slug name members(first:100){${INFO} nodes{login}}}}}}`, {o, c}).then(d => d.organization.teams)),
+  ]);
+  const equipes: Org['equipes'] = [];
+  for (const t of teams.filter(Boolean)) {
+    const {nodes, pageInfo} = t.members;
+    const suite = !pageInfo.hasNextPage ? [] : await tout(c => gql(`query($o:String!,$s:String!,$c:String){organization(login:$o){team(slug:$s){members(first:100,after:$c){${INFO} nodes{login}}}}}`, {o, s: t.slug, c}).then(d => d.organization.team.members), pageInfo.endCursor);
+    equipes.push({cle: `${o}/${t.slug}`, nom: t.name, membres: [...nodes, ...suite].filter(Boolean).map((m: any) => m.login)});
+  }
+  return {login: o, personnes: people.filter(Boolean).map(p => ({login: p.login, nom: p.name || null})), equipes};
+}
+
+/** Reads my organizations again. One that refuses keeps its last known squads and people. Returns what is missing. */
+async function lireGens(): Promise<string> {
+  const avant: Org[] = ctx.storage.get('gens')?.orgs ?? [];
+  const mine = await tout(c => gql(`query($c:String){viewer{organizations(first:100,after:$c){${INFO} nodes{login}}}}`, {c}, true).then(d => d.viewer.organizations));
+  const orgs: Org[] = [];
+  for (const {login: o} of mine.filter(Boolean))
+    orgs.push(await fetchOrg(o).catch((e: any) => ({personnes: [], equipes: [], ...avant.find(x => x.login === o), login: o, erreur: String(e?.message ?? e).slice(0, 200)})));
+  const cachees = mine.length - orgs.length;
+  // After a refusal, the next opening asks again instead of waiting a day.
+  ctx.storage.set('gens', {at: cachees || orgs.some(x => x.erreur) ? 0 : Date.now(), orgs});
+  return cachees ? `GitHub hides ${cachees} of your organizations from gh.` : '';
+}
+
 // --- Mod ---------------------------------------------------------------------------------------------------------------
 
 // The minimum lengths reject a filler answer ("x"), which Claude sometimes gives on the first try.
@@ -421,6 +460,26 @@ export default {
     handle('vue', p => {
       ctx.storage.set('vue', {filtre: String(p?.filtre), groupe: String(p?.groupe), replies: (p?.replies ?? []).map(String).slice(0, 100)});
       return {};
+    });
+    let lecture: Promise<void> | null = null;
+    let refus = '';
+    // Answers with what is known, and reads GitHub in the background: `gens` tells the page when it is done.
+    handle('gens', p => {
+      const vu = ctx.storage.get('gens');
+      if (!p?.cache && !lecture && (p?.relire || !(vu?.at > Date.now() - GENS_MS)))
+        lecture = lireGens()
+          .then((manque: string) => void (refus = manque), (e: any) => void (refus = String(e?.message ?? e).slice(0, 200)))
+          .finally(() => {
+            lecture = null;
+            ctx.emit('gens', {});
+          });
+      const orgs: Org[] = vu?.orgs ?? [];
+      return {
+        personnes: [...new Map(orgs.flatMap(o => o.personnes).map(x => [x.login, x])).values()], // someone can be in two organizations
+        equipes: orgs.flatMap(o => o.equipes),
+        erreurs: [refus, ...orgs.map(o => o.erreur && `${o.login}: ${o.erreur}`)].filter(Boolean),
+        lecture: !!lecture,
+      };
     });
     handle('pr', async p => {
       const r = ref(p);

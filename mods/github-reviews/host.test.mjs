@@ -1,5 +1,6 @@
 // node --test
 import assert from 'node:assert/strict';
+import {EventEmitter, once} from 'node:events';
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
@@ -32,14 +33,15 @@ const {default: mod} = await import('./host.ts');
 function demarrer() {
   const rpc = {};
   const store = new Map();
+  const bus = new EventEmitter();
   mod.onStart({
     storage: {get: k => store.get(k), set: (k, v) => void store.set(k, structuredClone(v)), delete: k => void store.delete(k), all: () => Object.fromEntries(store)},
     rpc: {handle: (name, fn) => (rpc[name] = fn)},
     ui: {registerRailPage() {}},
-    emit() {},
+    emit: name => bus.emit(name),
     log: {info() {}, warn() {}, error() {}},
   });
-  return {rpc};
+  return {rpc, attendre: name => once(bus, name)};
 }
 
 const pr = (number, mine = []) => ({
@@ -76,4 +78,52 @@ test('a text prepared with nothing to comment on is the final text', async () =>
   assert.ok(ok, erreur);
   assert.equal(review.final, 'Looks good to me.');
   assert.deepEqual([review.pending, review.comments, review.brouillons], [null, [], []]);
+});
+
+const page = (nodes, next = null) => ({nodes, pageInfo: {hasNextPage: !!next, endCursor: next}});
+const orgs = (...nodes) => ({si: ['viewer{organizations'], data: {viewer: {organizations: page(nodes)}}, errors: nodes.includes(null) ? [{message: 'Hidden.'}] : undefined});
+const REFUS = {data: null, errors: [{message: 'Resource protected by organization SAML enforcement.'}]};
+const ACME = [
+  {si: ['membersWithRole', '"c":"M1"'], data: {organization: {membersWithRole: page([{login: 'bo', name: null}])}}},
+  {si: ['membersWithRole'], data: {organization: {membersWithRole: page([{login: 'ana', name: 'Ana Díaz'}], 'M1')}}},
+  {si: ['team(slug', '"c":"T1"'], data: {organization: {team: {members: page([{login: 'bo'}])}}}},
+  {si: ['teams('], data: {organization: {teams: page([{slug: 'squad-data', name: 'Squad data', members: page([{login: 'ana'}], 'T1')}])}}},
+];
+
+test('the squads and people come from every organization, page by page, and the page never waits for them', async () => {
+  github(orgs({login: 'acme'}, null, {login: 'closed'}), {si: ['"o":"closed"'], ...REFUS}, ...ACME);
+  const app = demarrer();
+  const debut = await app.rpc.gens({});
+  assert.deepEqual([debut.ok, debut.lecture, debut.personnes, debut.equipes], [true, true, [], []]);
+  await app.attendre('gens');
+  const lu = await app.rpc.gens({cache: true});
+  assert.deepEqual(lu.personnes, [{login: 'ana', nom: 'Ana Díaz'}, {login: 'bo', nom: null}]);
+  assert.deepEqual(lu.equipes, [{cle: 'acme/squad-data', nom: 'Squad data', membres: ['ana', 'bo']}]);
+  assert.deepEqual(lu.erreurs, ['GitHub hides 1 of your organizations from gh.', 'closed: Resource protected by organization SAML enforcement.']);
+});
+
+test('an organization that refuses keeps its last known squads, and is asked again next time', async () => {
+  const mine = orgs({login: 'acme'}, {login: 'closed'});
+  github(mine, {si: ['"o":"closed"', 'membersWithRole'], data: {organization: {membersWithRole: page([])}}}, {si: ['"o":"closed"'], data: {organization: {teams: page([])}}}, ...ACME);
+  const app = demarrer();
+  await app.rpc.gens({});
+  await app.attendre('gens');
+  assert.equal((await app.rpc.gens({})).lecture, false); // read less than a day ago
+  github(mine, {si: ['"o":'], ...REFUS});
+  await app.rpc.gens({relire: true});
+  await app.attendre('gens');
+  const lu = await app.rpc.gens({cache: true});
+  assert.deepEqual([lu.equipes.length, lu.personnes.length, lu.erreurs.length], [1, 2, 2]);
+  assert.equal((await app.rpc.gens({})).lecture, true);
+  await app.attendre('gens');
+});
+
+test('when GitHub gives no organization, the filter says why and the list still works', async () => {
+  github({si: ['viewer{organizations'], ...REFUS}, {si: ['search('], data: {req: {nodes: [pr(2)]}, mine: {nodes: []}}});
+  const app = demarrer();
+  await app.rpc.gens({});
+  await app.attendre('gens');
+  const lu = await app.rpc.gens({cache: true});
+  assert.deepEqual([lu.personnes, lu.equipes, lu.erreurs, lu.lecture], [[], [], ['Resource protected by organization SAML enforcement.'], false]);
+  assert.equal((await app.rpc.liste({})).prs.length, 1);
 });
