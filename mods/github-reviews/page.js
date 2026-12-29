@@ -200,7 +200,7 @@ async function chargerGens(p) {
 function champGens() {
   let list = [];
   let at = 0;
-  const rows = h('div', {role: 'listbox', id: 'gens', 'aria-label': 'Squads and people'});
+  const rows = h('div', {role: 'listbox', id: 'gens', tabindex: '-1', 'aria-label': 'Squads and people'});
   const notes = h('div', {role: 'status', class: 'muted'});
   const box = h('div', {class: 'gens', hidden: true, onmousedown: e => e.preventDefault()}, rows, notes); // a click leaves the focus in the field
   const chips = h('div', {class: 'puces', role: 'group', 'aria-label': 'Chosen squads and people'});
