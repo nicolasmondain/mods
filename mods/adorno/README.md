@@ -25,6 +25,7 @@ If the viewer cannot start, the page says why and shows a **Retry** button.
 
 - macOS only: opening a link and copying a text use macOS commands.
 - It reuses an adorno server that already runs on port 8765, and leaves it running. If another program holds that port, it takes a free one.
+- If n8n Werk crashes, the server it started keeps running. The next start reuses it, but no longer stops it.
 - After an update of your adorno clone, turn the mod off and on to load the new version.
 - Only links to GitHub open in your browser.
 - Tested with n8n Werk 0.1.111.
@@ -33,6 +34,9 @@ If the viewer cannot start, the page says why and shows a **Retry** button.
 
 - `ui.slots`: show the page.
 
-The mod also runs `bin/kit serve` from your clone, with your own rights. That server listens on `127.0.0.1` only and changes nothing.
+To start, the mod runs two commands on your computer, with your own rights:
 
-It reads your run journals, your profile and your memory, so the page shows private data. Check what is on screen before you share it.
+- your login shell, to find the `PATH` that leads to uv;
+- `bin/kit serve` from your clone. That server listens on `127.0.0.1` only and changes nothing.
+
+The server reads your run journals, the files your agents wrote in `.agent-run` folders, your profile and your memory, so the page shows private data. Check what is on screen before you share it.
