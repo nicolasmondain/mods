@@ -236,7 +236,9 @@ test('the words I typed stay with their draft, wherever the next analysis puts i
   analyse(11, {comments: [{...point(2, 'two'), side: 'RIGHT'}, point(3, 'three')], jour: 12});
   assert.deepEqual(brouillons(await rpc.pr(cible)), ['my words', 'three']);
   analyse(11, {comments: [point(4, 'four')], jour: 13});
-  assert.deepEqual(brouillons(await rpc.pr(cible)), ['four']);
+  const dernier = await rpc.pr(cible);
+  assert.deepEqual(brouillons(dernier), ['four']);
+  assert.deepEqual(dernier.review.edits, {}); // one left behind would block the send
 });
 
 test('a draft the bot has replaced goes nowhere, and deleting it leaves the new ones', async () => {
@@ -279,9 +281,25 @@ test('a draft I set aside hides no other one, even when the bot analyzes the sam
   analyse(14, {comments: [point(1, 'one'), point(2, 'two')]});
   for (const {id} of (await rpc.pr(cible)).review.brouillons) await rpc.supprimer({...cible, brouillon: id});
   assert.deepEqual(brouillons(await rpc.pr(cible)), []);
-  // adorno keeps the date of its first analysis of a commit
-  analyse(14, {comments: [point(3, 'three'), point(2, 'two'), point(1, 'one')]});
-  assert.deepEqual(brouillons(await rpc.pr(cible)), ['three']);
+  // adorno keeps the date of its first analysis of a commit. The same words elsewhere are another draft.
+  const un = point(1, 'one');
+  analyse(14, {comments: [point(3, 'three'), point(2, 'two'), un, {...un, line: 4}, {...un, path: 'b.ts'}, {...un, side: 'LEFT'}]});
+  assert.deepEqual(brouillons(await rpc.pr(cible)), ['three', 'one', 'one', 'one']);
+});
+
+test('the draft I add or move is the one I chose, and it leaves the list', async () => {
+  github(ouverte(15), NOUVELLE_REVIEW, {...NOUVEAU_COMMENTAIRE, si: [...NOUVEAU_COMMENTAIRE.si, '"p":"a.ts"', '"l":2', '"s":"RIGHT"', '"b":"issue (blocking): two"']});
+  const {rpc} = demarrer();
+  const cible = {repo: 'acme/app', number: 15};
+  analyse(15, {comments: [point(1, 'one'), point(2, 'two'), point(3, 'three')]});
+  const [, deux, trois] = (await rpc.pr(cible)).review.brouillons;
+  const ajout = await rpc.ajouter({...cible, brouillon: deux.id});
+  assert.ok(ajout.ok, ajout.erreur);
+  assert.deepEqual(brouillons(ajout), ['one', 'three']);
+  const passage = await rpc.versTexte({...cible, brouillons: [trois.id], final: ''});
+  assert.ok(passage.ok, passage.erreur);
+  assert.match(passage.review.final, /`a\.ts:3`: three/);
+  assert.deepEqual(brouillons(passage), ['one']);
 });
 
 const page = (nodes, next = null) => ({nodes, pageInfo: {hasNextPage: !!next, endCursor: next}});
