@@ -8,7 +8,7 @@ The list shows open, non-draft PRs created in the last month where your review i
 
 - [GitHub CLI](https://cli.github.com), signed in with `gh auth login`. The mod reads and writes on GitHub with that account.
 - Optional: [Claude Code](https://code.claude.com), signed in, for the analysis.
-- Optional: [Adorno](https://github.com/nicolasmondain/adorno). If it has already reviewed a PR on this computer, its analysis and draft comments show up too.
+- Optional: [Adorno](https://github.com/nicolasmondain/adorno). If it has already reviewed a PR on this computer, its analysis, draft comments and final text show up too.
 
 There is no token to enter. To install the mod, follow the [steps in the main README](../../README.md#install-a-mod).
 
@@ -16,8 +16,10 @@ There is no token to enter. To install the mod, follow the [steps in the main RE
 
 Open **GitHub: reviews (given)** in the left rail and pick a PR.
 
-- **In progress**: you have a pending review on GitHub that is not sent yet.
-- **Requested**: your review is requested and there is no pending review.
+- **Draft to send**: a review is ready for you to check and send. It is a pending review on GitHub, or one that Adorno prepared on this computer since your last review.
+- **To review**: your review is requested and nothing is prepared yet.
+
+To see only some authors, type in **Squad or person**. It suggests the teams and members of your GitHub organizations, and the other authors in the list. A squad keeps the PRs written by its members. You can choose several, and your choices are still there next time.
 
 Each PR has three tabs:
 
@@ -39,6 +41,7 @@ Pending comments stay visible to you alone until you send the review. **Editing 
 
 - It works with github.com only.
 - The list reads up to 60 requested PRs and 60 reviewed PRs.
+- Squads and people are read once a day, or when you press **Refresh**. If GitHub refuses an organization, the reason shows under the suggestions.
 - The analysis skips part of very large diffs, and says so.
 - The final send has only been tried as a dry run so far.
 - Tested on macOS with n8n Werk 0.1.111. Windows and Linux are untested.
@@ -48,10 +51,10 @@ Pending comments stay visible to you alone until you send the review. **Editing 
 - `ui.slots`: show the page.
 - `network`: load the images of a PR from GitHub.
 
-The mod also runs `gh` and `claude` on your computer, and reads `~/.adorno` if it exists. The analysis sends the PR's title, description and diff to Claude through your Claude Code account, and uses its quota or credit. Check that you may do this with private code.
+The mod also runs `gh` and `claude` on your computer, and reads `~/.adorno` if it exists. It keeps the names, logins and teams of the members of your organizations in its own storage, on your computer. The analysis sends the PR's title, description and diff to Claude through your Claude Code account, and uses its quota or credit. Check that you may do this with private code.
 
 ## Tests
 
 ```sh
-node --test regles.test.mjs
+node --test
 ```
