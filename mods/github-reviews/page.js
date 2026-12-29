@@ -619,7 +619,7 @@ function fichiers(pr, outils) {
       st.encours = !st.erreur && reste() && Object.keys(vus).some(p => !lus.has(p));
     }
     st.draw(true);
-    if (clic && document.activeElement === document.body) viser($('detail'), `plier:${st.liste[n]?.path}`); // the button is gone: on to the first new file
+    if (clic && document.activeElement === document.body) viser($('detail'), st.erreur ? 'suite' : `plier:${st.liste[n]?.path}`); // the button is gone: on to the first new file, or to the new button
   };
   // A diff is only drawn as it nears the screen: a 1,000-file PR stays smooth.
   const eye = new IntersectionObserver(list => {
@@ -688,8 +688,8 @@ function fichiers(pr, outils) {
       box.replaceChildren();
     }
     box.append(...st.liste.slice(box.children.length).map(one), ...[
-      st.erreur && h('div', {class: 'note erreur'}, st.erreur),
-      st.encours ? h('p', {class: 'muted'}, 'Loading files…') : reste() && bouton(`Load more (${st.liste.length} of ${pr.changedFiles})`, more, {disabled: false}),
+      st.erreur && h('div', {class: 'note erreur', role: 'alert'}, st.erreur),
+      st.encours ? h('p', {class: 'muted'}, 'Loading files…') : reste() && bouton(`Load more (${st.liste.length} of ${pr.changedFiles})`, more, {disabled: false, 'data-cle': 'suite'}),
     ].filter(Boolean));
     if (i >= 0) {
       // Drawn now, the ones hidden behind the bars included: drawn later, they would push the reader down
@@ -886,7 +886,7 @@ function carteCommentaire(c, genre, n) {
       const ok = c.reponse || R.lire(area.value).blocking;
       const off = S.occupe || !area.value.trim();
       tag.replaceChildren(c.reponse ? badge('Reply') : etiquette(area.value));
-      state.textContent = dirty ? 'Edited, not on GitHub yet' : `${TOUCHE}↵ to save · Esc to cancel`;
+      state.textContent = dirty ? 'Edited, not on GitHub yet' : `${TOUCHE}↵ to ${{attente: 'mark as ready', brouillon: 'add to the review', envoye: 'update'}[genre]} · Esc to cancel`;
       update.disabled = off || !dirty;
       if (genre === 'envoye') return;
       go.textContent = genre === 'brouillon' ? 'Add to the review' : dirty ? 'Update and mark as ready' : 'Mark as ready';
@@ -966,7 +966,7 @@ function panneau() {
   const {review, pr, refus, envoi} = S.d;
   const n = review.comments.length;
   const files = new Set(review.comments.map(c => c.path)).size;
-  const stop = h('div', {role: 'status'});
+  const stop = h('div', {role: 'status', id: 'freins'});
   const send = bouton([S.occupe && envoi && icone('loader-circle', 13, 'tourne'), 'Post to GitHub', icone('external-link', 12)], () => envoyer(), {style: 'werk-btn-primary', 'data-action': 'envoyer', 'data-cle': 'envoyer'});
   const save = bouton('Save the text', () => agir('texte', {final: review.final}, review.final.trim() ? 'Text updated in your pending review.' : 'Text saved in Werk.'), {style: 'werk-btn-ghost', title: 'Updates your pending review on GitHub, without sending it', 'data-cle': 'garder'});
   const check = () => {
@@ -987,7 +987,7 @@ function panneau() {
   const ligne = (c, i) => h('li', null, h('button', {type: 'button', onclick: () => voirCarte(c.id)}, epingle(i + 1),
     h('span', {class: 'grow'}, h('span', {class: 'extrait'}, simple(lisible(c))),
       h('span', {class: 'row'}, c.reponse ? badge('Reply') : etiquette(c.body), repere(`${c.path.split('/').pop()}${c.line ? ` · Line ${c.line}` : ''}`), souci(c) && h('span', {class: 'souci'}, souci(c))))));
-  return h('div', {class: 'fenetre', role: 'dialog', 'aria-label': 'Review changes', tabindex: '-1'},
+  return h('div', {class: 'fenetre', role: 'dialog', 'aria-label': 'Review changes', 'aria-describedby': 'freins', tabindex: '-1'},
     h('header', null, h('h2', null, 'Review changes', n > 0 && h('span', null, ` · ${n}`)), files > 0 && h('span', null, s(files, 'file'))),
     h('div', {class: 'haut'}, h('div', {class: 'verdict', role: 'radiogroup', 'aria-label': 'Decision'}, Object.entries(DECISIONS).map(([k, name]) => h('label', null,
       h('input', {type: 'radio', name: 'decision', value: k, checked: review.decision === k, disabled: S.occupe || (pr.mienne && k !== 'COMMENT'), 'data-cle': `decision-${k}`, onchange: () => {
