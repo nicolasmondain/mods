@@ -8,7 +8,7 @@ const GROUPES = {statut: 'By status', depot: 'By repo'};
 const DECISIONS = {COMMENT: 'Comment', REQUEST_CHANGES: 'Request changes', APPROVE: 'Approve'};
 const ETATS = {APPROVED: ['Approved', 'good'], CHANGES_REQUESTED: ['Changes requested', 'bad'], COMMENTED: ['Commented', ''], DISMISSED: ['Dismissed', ''], PENDING: ['Pending', 'warn']};
 
-const S = {prs: [], groupe: 'statut', filtre: 'tout', replies: new Set(), choix: [], gens: {personnes: [], equipes: [], erreurs: [], lecture: true}, cherche: '', chargement: false, erreur: '', cle: null, d: null, onglet: 'commentaires', vue: 'conversation', fichiers: null, occupe: false};
+const S = {prs: [], groupe: 'statut', filtre: 'tout', replies: new Set(), choix: [], gens: {personnes: [], equipes: [], erreurs: [], lecture: true}, cherche: '', chargement: false, erreur: '', cle: null, d: null, onglet: 'commentaires', vue: 'conversation', fichiers: null, deux: false, occupe: false};
 
 // --- Small helpers ---------------------------------------------------------------------------------------------------
 
@@ -174,16 +174,24 @@ function md(html) {
 /** Plain text where only `backticks` are formatted. */
 const simple = text => String(text ?? '').split(/(`[^`\n]+`)/).map(p => (/^`.+`$/.test(p) ? h('code', null, p.slice(1, -1)) : p));
 
-function diff(patch, {fin, cible, fils = []} = {}) {
+const ton = l => ({'+': 'a', '-': 'd'})[l.t] ?? '';
+
+/** A piece of diff. `fin`: its last lines only. `cible`: the last one is the line commented. `deux`: side by side. */
+function diff(patch, {fin, cible, fils = [], deux = false} = {}) {
   let rows = R.lignes(patch);
-  if (fin) rows = rows.slice(-fin);
-  const kind = {'+': 'a', '-': 'd', '@': 'h', ' ': ''};
+  if (fin) rows = R.derniers(rows, fin);
   const body = h('tbody');
-  rows.forEach((l, i) => {
-    body.append(h('tr', {class: `${kind[l.t]}${cible && i === rows.length - 1 ? ' cible' : ''}`}, h('td', {class: 'n'}, String(l.a)), h('td', {class: 'n'}, String(l.b)), h('td', {class: 's'}, l.t === '@' ? '' : l.t), h('td', null, l.s)));
-    for (const f of fils) if (l.b !== '' && f.line === l.b) body.append(h('tr', {class: 'f'}, h('td', {colspan: 4}, fil(f, false))));
-  });
-  return h('div', {class: 'diff'}, h('table', null, body));
+  const span = deux ? 4 : 2;
+  const cellules = (l, n) => [h('td', {class: `n ${l ? ton(l) : 'rien'}`}, l && String(n)), h('td', {class: l ? ton(l) : 'rien'}, l?.s)];
+  const ligne = (l, cells) => {
+    if (l.t !== '@') body.append(h('tr', null, cells));
+    else if (l.cachees) body.append(h('tr', {class: 'cache'}, h('td', {colspan: span}, s(l.cachees, 'hidden line'))));
+    for (const f of fils) if (l.b !== '' && f.line === l.b) body.append(h('tr', {class: 'f'}, h('td', {colspan: span}, fil(f, false))));
+  };
+  if (deux) for (const [avant, apres] of R.paires(rows)) ligne(apres ?? avant, [cellules(avant, avant?.a), cellules(apres, apres?.b)]);
+  else for (const l of rows) ligne(l, cellules(l, l.t === '-' ? '−' : l.b));
+  if (cible) body.lastChild?.classList.add('cible');
+  return h('div', {class: `diff${deux ? ' deux' : ''}`}, h('table', null, deux && h('colgroup', null, h('col', {class: 'n'}), h('col'), h('col', {class: 'n'}), h('col')), body));
 }
 
 // --- List -------------------------------------------------------------------------------------------------------------
@@ -201,7 +209,7 @@ function carte(p) {
       h('span', {class: 'plus'}, `+${p.additions}`), h('span', {class: 'moins'}, `-${p.deletions}`)));
 }
 
-const garderVue = () => rpc('vue', {filtre: S.filtre, groupe: S.groupe, replies: [...S.replies], choix: S.choix}).catch(() => {});
+const garderVue = () => rpc('vue', {filtre: S.filtre, groupe: S.groupe, replies: [...S.replies], choix: S.choix, deux: S.deux}).catch(() => {});
 
 /** A collapsible group. A search opens every group, without changing the ones the user collapsed. */
 function groupe(name, list) {
@@ -472,13 +480,20 @@ function fil(t, extrait = true) {
   return h('details', {class: 'fichier', style: 'margin:0', open: !t.isResolved}, h('summary', null, title), inner);
 }
 
+/** The headers of the files stick under the toolbar, which is taller when it wraps. */
+const mesure = new ResizeObserver(([e]) => $('detail').style.setProperty('--barre', `${Math.floor(e.target.getBoundingClientRect().height)}px`));
+
 function vuePr() {
   const {pr} = S.d;
   const checks = checksDe(pr);
   const vues = {conversation: ['Conversation'], commits: ['Commits', pr.commits.totalCount], checks: ['Checks', checks.length], fichiers: ['Files', pr.changedFiles]};
-  return h('div', null,
+  const outils = h('div', {class: 'outils-vue'}); // filled by the files
+  const barre = h('div', {class: 'barre'},
     h('div', {class: 'werk-tabs', role: 'group', 'aria-label': 'Show'}, Object.entries(vues).map(([k, [name, n]]) => h('button', {type: 'button', class: `werk-tab${S.vue === k ? ' active' : ''}`, 'data-vue': k, 'data-cle': `vue-${k}`, 'aria-pressed': String(S.vue === k), onclick: () => ((S.vue = k), dessiner())}, name, compte(n)))),
-    {conversation: () => conversation(pr, checks), commits: () => commits(pr), checks: () => controles(checks), fichiers: () => fichiers(pr)}[S.vue]());
+    h('span', {class: 'grow'}), outils);
+  mesure.disconnect();
+  mesure.observe(barre);
+  return h('div', null, barre, {conversation: () => conversation(pr, checks), commits: () => commits(pr), checks: () => controles(checks), fichiers: () => fichiers(pr, outils)}[S.vue]());
 }
 
 function conversation(pr, checks) {
@@ -497,18 +512,44 @@ function conversation(pr, checks) {
       h('div', null, h('h3', null, 'Labels'), pr.labels.nodes.length ? h('div', {class: 'row'}, pr.labels.nodes.map(l => badge(l.name))) : h('span', {class: 'muted'}, 'None'))));
 }
 
-const commits = pr => h('div', {class: 'bulle', style: 'margin-top:16px'}, [...pr.commits.nodes].reverse().map(({commit: c}) => h('div', {class: 'ligne'}, h('span', {class: 'grow'}, c.messageHeadline), h('span', {class: 'muted'}, `${c.author?.user?.login ?? c.author?.name ?? ''} · ${quand(c.committedDate)}`), lien(c.url, h('code', null, c.abbreviatedOid)))));
+const commits = pr => h('div', {class: 'bulle'}, [...pr.commits.nodes].reverse().map(({commit: c}) => h('div', {class: 'ligne'}, h('span', {class: 'grow'}, c.messageHeadline), h('span', {class: 'muted'}, `${c.author?.user?.login ?? c.author?.name ?? ''} · ${quand(c.committedDate)}`), lien(c.url, h('code', null, c.abbreviatedOid)))));
 
 const echec = c => ['FAILURE', 'ERROR', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED'].includes(c.conclusion ?? c.state);
 function controles(checks) {
   if (!checks.length) return h('div', {class: 'werk-empty'}, 'No checks on the latest commit.');
   const tone = c => (echec(c) ? ['Failed', 'bad'] : (c.conclusion ?? c.state) === 'SUCCESS' ? ['Passed', 'good'] : ['SKIPPED', 'NEUTRAL', 'CANCELLED'].includes(c.conclusion) ? ['Ignored', ''] : ['In progress', 'warn']);
-  return h('div', {class: 'bulle', style: 'margin-top:16px'}, [...checks].sort((a, b) => echec(b) - echec(a)).map(c => h('div', {class: 'ligne'}, badge(...tone(c)), h('span', {class: 'grow'}, c.name ?? c.context), lien(c.detailsUrl ?? c.targetUrl, 'Details'))));
+  return h('div', {class: 'bulle'}, [...checks].sort((a, b) => echec(b) - echec(a)).map(c => h('div', {class: 'ligne'}, badge(...tone(c)), h('span', {class: 'grow'}, c.name ?? c.context), lien(c.detailsUrl ?? c.targetUrl, 'Details'))));
 }
 
-function fichiers(pr) {
-  const box = h('div', {style: 'margin-top:16px'});
-  const st = (S.fichiers ??= {liste: [], page: 0, encours: false, erreur: ''});
+/** How many files are marked as viewed, as a ring that fills. */
+function anneau(n, total) {
+  const tour = 2 * Math.PI * 6.5;
+  const el = h('span', {class: 'anneau', 'aria-hidden': 'true'});
+  el.innerHTML = `<svg width="16" height="16"><circle cx="8" cy="8" r="6.5"/>${n ? `<circle cx="8" cy="8" r="6.5" stroke-dasharray="${tour}" stroke-dashoffset="${tour * (1 - n / total)}"/>` : ''}</svg>`;
+  return el;
+}
+
+/** The name of a file first, then its folder, which gives way when space runs out. */
+function chemin(path) {
+  const i = path.lastIndexOf('/');
+  return h('span', {class: 'chemin', title: path}, h('b', null, path.slice(i + 1)), i > 0 && h('span', null, path.slice(0, i)));
+}
+
+/** The lines added and removed, with five squares for the mix. */
+function bilan({additions, deletions}) {
+  const part = n => Math.round((n / (additions + deletions || 1)) * 5);
+  const vert = part(additions);
+  const rouge = Math.min(5 - vert, part(deletions));
+  return h('span', {class: 'bilan'}, h('span', {class: 'plus'}, `+${additions}`), h('span', {class: 'moins'}, `−${deletions}`),
+    h('span', {class: 'carres', 'aria-hidden': 'true'}, Array.from({length: 5}, (_, i) => h('i', {class: i < vert ? 'p' : i < vert + rouge ? 'm' : ''}))));
+}
+
+function fichiers(pr, outils) {
+  const box = h('div', {class: 'fichiers'});
+  const {vus} = S.d;
+  const st = (S.fichiers ??= {liste: [], page: 0, encours: false, erreur: '', plis: new Map()});
+  const vu = f => vus[f.path] === f.sha; // a mark goes away when the file changes
+  const plie = f => st.plis.get(f.path) ?? (vu(f) || f.status === 'removed' || f.additions + f.deletions > 600);
   const more = async () => {
     if (st.encours) return;
     st.encours = true;
@@ -531,17 +572,62 @@ function fichiers(pr) {
       e.target.dispatchEvent(new Event('dessine'));
     }
   }, {root: $('detail'), rootMargin: '800px'});
+
   const one = f => {
-    const big = f.additions + f.deletions > 600;
-    const slot = h('div', {style: 'min-height:40px'});
+    const ferme = plie(f);
     const fils = pr.reviewThreads.nodes.filter(t => t.path === f.path && t.line);
-    slot.addEventListener('dessine', () => slot.replaceChildren(f.patch ? diff(f.patch, {fils}) : h('div', {class: 'werk-empty'}, h('span', null, 'GitHub does not provide the diff of this file (binary or too large). ', lien(f.lien, 'View on GitHub')))), {once: true});
-    const el = h('details', {class: 'fichier', open: !big && f.status !== 'removed'},
-      h('summary', null, h('span', {class: 'grow'}, f.avant ? `${f.avant} → ${f.path}` : f.path), fils.length > 0 && badge(s(fils.length, 'thread')), f.status === 'added' && badge('New', 'good'), f.status === 'removed' && badge('Deleted', 'bad'), h('span', {class: 'plus'}, `+${f.additions}`), h('span', {class: 'moins'}, `-${f.deletions}`), lienIcone(f.lien)), slot);
-    eye.observe(slot);
-    return el;
+    const slot = h('div', {class: 'code', hidden: ferme});
+    slot.addEventListener('dessine', () => slot.replaceChildren(f.patch ? diff(f.patch, {fils, deux: S.deux}) : h('p', {class: 'sans'}, 'GitHub does not provide the diff of this file (binary or too large). ', lien(f.lien, 'View on GitHub'))), {once: true});
+    const changer = (pli, cle) => {
+      const colle = card.getBoundingClientRect().top < card.firstChild.getBoundingClientRect().top - 1;
+      st.plis.set(f.path, pli);
+      eye.unobserve(slot);
+      const next = one(f);
+      card.replaceWith(next);
+      if (pli && colle) next.scrollIntoView({block: 'start'}); // the folded file stays where its header was
+      [...next.querySelectorAll('[data-cle]')].find(e => e.dataset.cle === cle).focus({preventScroll: true});
+      compter();
+    };
+    const marquer = async e => {
+      const sha = e.target.checked ? f.sha : null;
+      if (sha) vus[f.path] = sha;
+      else delete vus[f.path];
+      const garde = rpc('vu', {...cible(), path: f.path, sha});
+      changer(!!sha, `vu:${f.path}`);
+      await garde.catch(err => dire(`Viewed mark not saved: ${err.message}`, true));
+    };
+    const card = h('section', {class: `fiche${ferme ? ' plie' : ''}${vu(f) ? ' vue' : ''}`}, h('header', null, h('div', null,
+      h('button', {type: 'button', class: 'plier', title: ferme ? 'Expand file' : 'Collapse file', 'aria-label': f.path, 'aria-expanded': String(!ferme), 'data-cle': `plier:${f.path}`, onclick: () => changer(!ferme, `plier:${f.path}`)}, icone(ferme ? 'chevron-right' : 'chevron-down', 16)),
+      chemin(f.path), f.avant && h('span', {class: 'avant', title: f.avant}, `from ${f.avant}`),
+      f.status === 'added' && h('span', {class: 'pastille plus'}, 'New'), f.status === 'removed' && h('span', {class: 'pastille moins'}, 'Deleted'),
+      fils.length > 0 && h('span', {class: 'pastille'}, s(fils.length, 'thread')), h('span', {class: 'grow'}), bilan(f),
+      h('label', {class: `coche${vu(f) ? ' oui' : ''}`}, h('input', {type: 'checkbox', class: 'lu', checked: vu(f), 'aria-label': `Viewed: ${f.path}`, 'data-cle': `vu:${f.path}`, onchange: marquer}), icone(vu(f) ? 'circle-check' : 'circle', 15), 'Viewed'),
+      lienIcone(f.lien))), slot);
+    if (!ferme) eye.observe(slot);
+    return card;
   };
-  const draw = () => box.replaceChildren(...st.liste.map(one), ...(st.erreur ? [h('div', {class: 'note erreur'}, st.erreur)] : []), st.encours ? h('p', {class: 'muted'}, 'Loading files…') : st.liste.length < pr.changedFiles && st.page < 30 ? bouton(`Load more (${st.liste.length} of ${pr.changedFiles})`, more) : '');
+
+  /** The toolbar: files viewed, layout of the diffs, fold or unfold them all. */
+  const compter = () => {
+    const n = st.liste.filter(vu).length;
+    const tous = st.liste.every(plie);
+    const pli = tous ? 'Expand all files' : 'Collapse all files';
+    const mode = (deux, name, glyph) => h('button', {type: 'button', class: `werk-tab${S.deux === deux ? ' active' : ''}`, title: name, 'aria-label': name, 'aria-pressed': String(S.deux === deux), 'data-cle': `vue-${glyph}`, onclick: () => ((S.deux = deux), garderVue(), draw())}, icone(glyph, 14));
+    redessiner(outils,
+      h('span', {class: 'compte', title: `${n} of ${s(pr.changedFiles, 'file')} viewed`}, anneau(n, pr.changedFiles), `${n}/${pr.changedFiles}`),
+      h('div', {class: 'werk-tabs', role: 'group', 'aria-label': 'Diff layout'}, mode(false, 'Inline diff', 'rows-2'), mode(true, 'Side-by-side diff', 'columns-2')),
+      h('button', {type: 'button', class: 'plier tous', title: pli, 'aria-label': pli, 'data-cle': 'tout-plier', disabled: tous && st.liste.every(vu), onclick: () => {
+        st.plis = new Map(st.liste.map(f => [f.path, tous ? vu(f) : true]));
+        draw();
+      }}, icone(tous ? 'chevrons-up-down' : 'chevrons-down-up', 14)));
+  };
+  const draw = () => {
+    const top = $('detail').scrollTop;
+    eye.disconnect();
+    box.replaceChildren(...st.liste.map(one), ...(st.erreur ? [h('div', {class: 'note erreur'}, st.erreur)] : []), st.encours ? h('p', {class: 'muted'}, 'Loading files…') : st.liste.length < pr.changedFiles && st.page < 30 ? bouton(`Load more (${st.liste.length} of ${pr.changedFiles})`, more) : '');
+    $('detail').scrollTop = top;
+    compter();
+  };
   st.draw = draw;
   if (st.page || st.encours) draw();
   else void more();
@@ -771,5 +857,6 @@ rpc('liste', {cache: true}).then(({prs, vue}) => {
   if (vue.groupe in GROUPES) S.groupe = vue.groupe;
   S.replies = new Set(vue.replies);
   S.choix = vue.choix ?? [];
+  S.deux = !!vue.deux;
   dessinerListe();
 }).catch(() => {}).then(charger);
