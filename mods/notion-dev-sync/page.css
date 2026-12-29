@@ -1,0 +1,33 @@
+body { padding: 24px max(24px, 50% - 400px) 48px; background: var(--color-canvas); color: var(--color-body); font-size: 13px; line-height: 18px; }
+h1, h2, p, ul { margin: 0; }
+ul { padding: 0; list-style: none; }
+h1 { font-size: 20px; line-height: 28px; font-weight: 500; color: var(--color-ink); }
+h2, summary { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--color-ink); }
+a { color: var(--color-ink); text-decoration: none; overflow-wrap: anywhere; border-radius: var(--radius-xs); }
+a:hover { text-decoration: underline; text-underline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--color-attention-ink); outline-offset: 2px; }
+
+header { display: flex; align-items: start; justify-content: space-between; gap: 16px; }
+header button { flex: none; }
+.detail, .count { font-size: 12px; line-height: 16px; color: var(--color-muted); }
+.count { margin-left: 8px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.warning { color: var(--color-error-ink); overflow-wrap: anywhere; }
+/* Stays in view in a long list: it also says why a choice was refused. */
+#problem { position: sticky; top: 8px; z-index: 1; margin-top: 16px; padding: 8px 12px; border-radius: var(--radius-control); background: color-mix(in srgb, var(--color-error-ink) 12%, var(--color-canvas)); white-space: pre-line; }
+#problem:empty { display: none; }
+
+section { margin-top: 32px; }
+section > .detail { margin-top: 4px; }
+ul { margin-top: 12px; }
+details { margin-top: 12px; }
+section + details { margin-top: 32px; }
+summary { width: fit-content; cursor: pointer; border-radius: var(--radius-xs); }
+li { display: grid; grid-template-columns: minmax(0, 1fr) 180px; align-items: center; gap: 8px 24px; padding: 10px 0; border-top: 1px solid var(--color-hairline-soft); }
+details li { grid-template-columns: minmax(0, 1fr); }
+.card { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.card span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card button { flex: none; }
+
+@media (max-width: 560px) {
+  li { grid-template-columns: minmax(0, 1fr); }
+}
