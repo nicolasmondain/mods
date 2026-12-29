@@ -90,6 +90,8 @@ test('choices add up, and a squad stands for its members', () => {
 });
 
 const DEUX = ['@@ -1,3 +1,4 @@', ' a', '-b', '+B', '+c', ' d', '@@ -20,2 +21,2 @@ function x() {', ' e', '-f', '+F'].join('\n');
+// More lines removed than added, then lines removed only
+const MOINS = ['@@ -10,6 +10,3 @@', ' x', '-a', '-b', '+A', ' y', '-c', '-d'].join('\n');
 
 test('counts the lines a diff hides, before and between its pieces', () => {
   const bars = patch => R.lignes(patch).filter(l => l.t === '@').map(l => l.cachees);
@@ -103,12 +105,26 @@ test('the end of a piece of diff says how many lines are above it', () => {
   assert.deepEqual(R.derniers(rows, 2).map(l => [l.t, l.cachees ?? l.s]), [['@', 21], ['-', 'f'], ['+', 'F']]);
   assert.deepEqual(R.derniers(rows, 4), rows.slice(-4)); // it starts with its own bar
   assert.deepEqual(R.derniers(rows, 99), rows);
+  assert.deepEqual(R.derniers(R.lignes(MOINS), 2).map(l => [l.t, l.cachees ?? l.s]), [['@', 13], ['-', 'c'], ['-', 'd']]);
 });
 
 test('side by side, the removed lines face the added ones', () => {
-  const seen = R.paires(R.lignes(DEUX)).map(([before, after]) => [before?.s ?? null, after?.s ?? null]);
-  assert.deepEqual(seen.slice(1, 5), [['a', 'a'], ['b', 'B'], [null, 'c'], ['d', 'd']]);
-  assert.deepEqual(seen.at(-1), ['f', 'F']);
+  const seen = patch => R.paires(R.lignes(patch)).map(([before, after]) => [before?.s ?? null, after?.s ?? null]);
+  assert.deepEqual(seen(DEUX).slice(1, 5), [['a', 'a'], ['b', 'B'], [null, 'c'], ['d', 'd']]);
+  assert.deepEqual(seen(DEUX).at(-1), ['f', 'F']);
+  assert.deepEqual(seen(MOINS).slice(1), [['x', 'x'], ['a', 'A'], ['b', null], ['y', 'y'], ['c', null], ['d', null]]);
+});
+
+test('each result GitHub can give a check has its word', () => {
+  const words = {
+    pass: ['SUCCESS'],
+    fail: ['FAILURE', 'ERROR', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED'],
+    skipping: ['SKIPPED', 'NEUTRAL', 'CANCELLED', 'STALE'],
+    pending: ['PENDING', 'EXPECTED'],
+  };
+  for (const [word, states] of Object.entries(words)) for (const state of states) {
+    assert.deepEqual([R.resultat({conclusion: state}), R.resultat({state})], [word, word], state);
+  }
 });
 
 test('sums up the checks, with the time each one took', () => {

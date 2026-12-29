@@ -341,6 +341,17 @@ test('a file marked as viewed stays marked after a send, until it is unmarked', 
   assert.deepEqual(await vus(), {'src/b.ts': 'def'});
 });
 
+test('the viewed marks are still there after a restart, and go after 60 days', async () => {
+  github(...envoi('COMMENT'), RECHERCHE);
+  const p = {repo: 'acme/app', number: 2};
+  const app = demarrer();
+  await app.rpc.vu({...p, path: 'src/a.ts', sha: 'abc'});
+  assert.deepEqual((await demarrer(app.store).rpc.pr(p)).vus, {'src/a.ts': 'abc'});
+  const key = 'vus:acme/app#2';
+  app.store.set(key, {...app.store.get(key), at: Date.now() - 61 * 86_400_000});
+  assert.deepEqual((await demarrer(app.store).rpc.pr(p)).vus, {});
+});
+
 test('the files come with the version of their content', async () => {
   github({si: ['repos/acme/app/pulls/2/files', 'page=1'], brut: [{filename: 'src/a.ts', sha: 'abc', status: 'modified', additions: 1, deletions: 0, patch: '@@ -1 +1,2 @@\n a\n+b'}]});
   const {ok, erreur, fichiers} = await demarrer().rpc.fichiers({repo: 'acme/app', number: 2, page: 1});
