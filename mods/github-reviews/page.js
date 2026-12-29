@@ -490,7 +490,7 @@ function vueFinale() {
   const {review, pr} = S.d;
   const stop = h('div');
   const send = bouton('Send the review', apercu, {style: 'werk-btn-primary', 'data-action': 'envoyer'});
-  const save = bouton('Update the text', () => agir('texte', {final: review.final}, review.pending ? 'Text updated in your pending review.' : 'Text saved in Werk.'));
+  const save = bouton('Update the text', () => agir('texte', {final: review.final}, review.pending && review.final.trim() ? 'Text updated in your pending review.' : 'Text saved in Werk.'));
   const check = () => {
     const list = R.obstacles({comments: review.comments, decision: review.decision, final: review.final, mienne: pr.mienne, etat: pr.state});
     if (modifie()) list.push('An edited comment has not been updated yet.');

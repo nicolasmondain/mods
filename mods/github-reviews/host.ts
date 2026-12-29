@@ -270,14 +270,17 @@ function review(r: Ref, pr: any) {
   }
   const origine = pending?.body?.trim() ? pending.body : (current?.a.draftBody || prepare?.body || '');
   const comments = (pending?.comments.nodes ?? []).map(shape);
+  const envoyees = sent.map((x: any) => ({id: x.id, state: x.state, at: x.submittedAt, url: x.url, body: x.body, comments: x.comments.nodes.filter((c: any) => !c.replyTo).map(shape)})).filter((x: any) => x.body || x.comments.length).reverse();
+  // An edit lasts as long as its comment is shown: one left behind would block the send for good.
+  const shown = new Set([...comments, ...envoyees.flatMap((v: any) => v.comments)].map((c: any) => c.id).concat(brouillons.map(b => `b${b.idx}`)));
   const bloque = [...comments, ...brouillons].some((c: any) => !c.reponse && R.lire(c.body).blocking);
   return {
     pending: pending && {id: pending.id, url: pending.url},
     comments, brouillons, origine,
     final: n.final ?? origine,
     decision: n.decision ?? (bloque ? 'REQUEST_CHANGES' : 'COMMENT'),
-    edits: n.edits ?? {},
-    envoyees: sent.map((x: any) => ({id: x.id, state: x.state, at: x.submittedAt, url: x.url, body: x.body, comments: x.comments.nodes.filter((c: any) => !c.replyTo).map(shape)})).filter((x: any) => x.body || x.comments.length).reverse(),
+    edits: Object.fromEntries(Object.entries(n.edits ?? {}).filter(([id]) => shown.has(id))),
+    envoyees,
   };
 }
 
