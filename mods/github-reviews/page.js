@@ -395,7 +395,7 @@ async function ouvrir(p) {
     dessiner();
     $('detail').scrollTop = 0;
   } catch (e) {
-    if (S.cle === key) $('detail').replaceChildren(h('div', {class: 'corps'}, h('div', {class: 'note erreur'}, e.message), h('p', {style: 'margin-top:12px'}, bouton('Retry', () => ouvrir(p)))));
+    if (S.cle === key) $('detail').replaceChildren(h('div', {class: 'corps'}, h('div', {class: 'note erreur'}, e.message), h('p', {style: 'margin-top:12px'}, bouton('Retry', () => ouvrir(p), {disabled: false}))));
   }
 }
 
@@ -480,7 +480,7 @@ function fichiers(pr) {
       st.erreur = e.message;
     }
     st.encours = false;
-    if (S.fichiers === st && S.vue === 'fichiers' && S.onglet === 'pr') draw();
+    if (S.fichiers === st && S.vue === 'fichiers' && S.onglet === 'pr') st.draw(); // in the box on screen: the page may have been drawn again
   };
   // A diff is only drawn as it nears the screen: a 1,000-file PR stays smooth.
   const eye = new IntersectionObserver(list => {
@@ -500,6 +500,7 @@ function fichiers(pr) {
     return el;
   };
   const draw = () => box.replaceChildren(...st.liste.map(one), ...(st.erreur ? [h('div', {class: 'note erreur'}, st.erreur)] : []), st.encours ? h('p', {class: 'muted'}, 'Loading files…') : st.liste.length < pr.changedFiles && st.page < 30 ? bouton(`Load more (${st.liste.length} of ${pr.changedFiles})`, more) : '');
+  st.draw = draw;
   if (st.page || st.encours) draw();
   else void more();
   return box;
