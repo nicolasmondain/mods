@@ -1,14 +1,14 @@
-/* global Regles */
+/* global Regles, mermaid */
 const mod = window.n8nWerkMod;
 const R = Regles;
 const $ = id => document.getElementById(id);
-const STATUTS = {encours: 'In progress', demandee: 'Requested'};
+const STATUTS = {encours: 'Draft to send', demandee: 'To review'};
 const FILTRES = {tout: 'All', ...STATUTS};
 const GROUPES = {statut: 'By status', depot: 'By repo'};
 const DECISIONS = {COMMENT: 'Comment', REQUEST_CHANGES: 'Request changes', APPROVE: 'Approve'};
 const ETATS = {APPROVED: ['Approved', 'good'], CHANGES_REQUESTED: ['Changes requested', 'bad'], COMMENTED: ['Commented', ''], DISMISSED: ['Dismissed', ''], PENDING: ['Pending', 'warn']};
 
-const S = {prs: [], groupe: 'statut', filtre: 'tout', replies: new Set(), cherche: '', chargement: false, erreur: '', cle: null, d: null, onglet: 'commentaires', vue: 'conversation', fichiers: null, occupe: false};
+const S = {prs: [], groupe: 'statut', filtre: 'tout', replies: new Set(), choix: [], gens: {personnes: [], equipes: [], erreurs: [], lecture: true}, cherche: '', chargement: false, erreur: '', cle: null, d: null, onglet: 'commentaires', vue: 'conversation', fichiers: null, occupe: false};
 
 // --- Small helpers ---------------------------------------------------------------------------------------------------
 
@@ -25,6 +25,7 @@ function h(tag, props, ...kids) {
   return el;
 }
 const lien = (url, ...kids) => (/^https:\/\//.test(url ?? '') ? h('a', {href: url}, ...kids) : h('span', null, ...kids));
+const lienIcone = url => /^https:\/\//.test(url ?? '') && h('a', {class: 'icone', href: url, title: 'Open on GitHub', 'aria-label': 'Open on GitHub'}, h('werk-icon', {name: 'external-link', size: '14'}));
 const badge = (text, tone) => h('span', {class: `werk-badge${tone ? ` werk-badge-${tone}` : ''}`}, text);
 const bouton = (text, onclick, {style = '', ...props} = {}) => h('button', {type: 'button', class: `werk-btn ${style}`, onclick, disabled: S.occupe, ...props}, text);
 const s = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -54,6 +55,13 @@ function confirmer(text, sure, action, props) {
   return b;
 }
 
+/** Redraws a box, and gives the focus back to the element with the same `data-cle`. */
+function redessiner(box, ...kids) {
+  const key = box.contains(document.activeElement) && document.activeElement.dataset.cle;
+  box.replaceChildren(...kids);
+  if (key) [...box.querySelectorAll('[data-cle]')].find(e => e.dataset.cle === key)?.focus({preventScroll: true});
+}
+
 let fade;
 function dire(text, bad) {
   const el = $('annonce');
@@ -80,6 +88,52 @@ function image(el, url) {
 }
 const avatar = who => (who?.avatarUrl ? image(h('img', {class: 'avatar', alt: ''}), who.avatarUrl) : h('span', {class: 'avatar'}));
 
+/** Draws in a frame that cannot reach this page: a diagram is text written by others, and this page can write to GitHub. */
+function atelier() {
+  onmessage = async ({data: {code, theme}, ports: [port]}) => {
+    try {
+      mermaid.initialize({startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, theme, fontFamily: 'system-ui, sans-serif'});
+      const {svg} = await mermaid.render('schema', code);
+      const el = new DOMParser().parseFromString(svg, 'text/html').querySelector('svg');
+      // An image needs a size in pixels, and Mermaid gives a width in %.
+      el.setAttribute('width', el.viewBox.baseVal.width);
+      el.setAttribute('height', el.viewBox.baseVal.height);
+      port.postMessage(new XMLSerializer().serializeToString(el));
+    } catch {
+      port.postMessage(''); // no Mermaid, or a mistake in the diagram
+    }
+  };
+}
+
+let cadre;
+async function dessin(code, theme) {
+  const frame = await (cadre ??= new Promise(ok => {
+    // shortcut: the address of Werk's own Mermaid is not documented for mods, ship Mermaid with the mod if it goes away
+    const el = h('iframe', {class: 'atelier', sandbox: 'allow-scripts', 'aria-hidden': 'true', srcdoc: `<script src="werk-preview://kit/mermaid.js"></script><script>(${atelier})()</script>`, onload: () => ok(el.contentWindow)});
+    document.body.append(el);
+  }));
+  const {port1, port2} = new MessageChannel();
+  const svg = await new Promise(ok => {
+    port1.onmessage = e => ok(e.data);
+    frame.postMessage({code, theme}, '*', [port2]);
+  });
+  const img = h('img', {src: `data:image/svg+xml,${encodeURIComponent(svg)}`});
+  await img.decode(); // refuses an empty drawing
+  return {src: img.src, style: `min-width:${Math.round(img.naturalWidth * 0.7)}px`}; // any smaller, its text cannot be read
+}
+
+const schemas = new Map();
+/** A Mermaid diagram. Its code shows until it is drawn, and stays if it cannot be. */
+function schema(code) {
+  const theme = document.documentElement.dataset.colorMode === 'dark' ? 'dark' : 'default';
+  const key = `${theme} ${code}`;
+  if (!schemas.has(key)) schemas.set(key, dessin(code, theme));
+  const box = h('div', {class: 'schema'}, h('pre', null, code));
+  schemas.get(key).then(image => box.replaceChildren(h('img', {...image, alt: code})), () => {});
+  return box;
+}
+new MutationObserver(() => document.querySelectorAll('.schema').forEach(e => e.replaceWith(schema(e.firstChild.alt ?? e.textContent)))).observe(document.documentElement, {attributeFilter: ['data-color-mode']});
+
 /** The HTML rendered by GitHub, filtered again: it comes from text written by others, and this page can write to GitHub. */
 function md(html) {
   const doc = new DOMParser().parseFromString(html ?? '', 'text/html');
@@ -90,6 +144,7 @@ function md(html) {
     a.textContent = 'Watch the video';
     v.replaceWith(a);
   }
+  for (const e of doc.querySelectorAll('section[data-type="mermaid"]')) e.replaceWith(schema(e.querySelector('pre')?.textContent ?? ''));
   const pics = [];
   for (const e of doc.body.querySelectorAll('*')) {
     for (const a of [...e.attributes]) if (/^on|^style$|^id$|^srcset$|^formaction$/i.test(a.name)) e.removeAttribute(a.name);
@@ -140,7 +195,7 @@ function carte(p) {
       h('span', {class: 'plus'}, `+${p.additions}`), h('span', {class: 'moins'}, `-${p.deletions}`)));
 }
 
-const garderVue = () => rpc('vue', {filtre: S.filtre, groupe: S.groupe, replies: [...S.replies]}).catch(() => {});
+const garderVue = () => rpc('vue', {filtre: S.filtre, groupe: S.groupe, replies: [...S.replies], choix: S.choix}).catch(() => {});
 
 /** A collapsible group. A search opens every group, without changing the ones the user collapsed. */
 function groupe(name, list) {
@@ -149,12 +204,13 @@ function groupe(name, list) {
     if (e.target.open) S.replies.delete(name);
     else S.replies.add(name);
     garderVue();
-  }}, h('summary', null, h('werk-icon', {name: 'chevron-right', size: '14'}), h('span', {class: 'grow'}, name), h('span', null, String(list.length))), list.map(carte));
+  }}, h('summary', {'data-cle': name}, h('werk-icon', {name: 'chevron-right', size: '14'}), h('span', {class: 'grow'}, name), h('span', null, String(list.length))), list.map(carte));
 }
 
 function dessinerPrs() {
   const words = S.cherche.toLowerCase().split(/\s+/).filter(Boolean);
-  const kept = S.prs.filter(p => (S.filtre === 'tout' || p.status === S.filtre) && words.every(w => `${p.title} ${p.repo} #${p.number} ${p.author}`.toLowerCase().includes(w)));
+  const authors = R.auteurs(S.choix, S.gens);
+  const kept = S.prs.filter(p => (S.filtre === 'tout' || p.status === S.filtre) && (!authors || authors.has(p.author)) && words.every(w => `${p.title} ${p.repo} #${p.number} ${p.author}`.toLowerCase().includes(w)));
   const groups = new Map(S.groupe === 'statut' ? Object.values(STATUTS).map(n => [n, []]) : []);
   const order = Object.keys(STATUTS);
   if (S.groupe === 'depot') kept.sort((a, b) => a.repo.localeCompare(b.repo) || order.indexOf(a.status) - order.indexOf(b.status));
@@ -164,12 +220,123 @@ function dessinerPrs() {
   }
   const box = document.querySelector('.prs');
   const top = box.scrollTop;
-  box.replaceChildren(
+  redessiner(box,
     ...(S.erreur ? [h('div', {class: 'note erreur'}, S.erreur)] : []),
     ...[...groups].filter(([, l]) => l.length).map(([name, l]) => groupe(name, l)),
     ...(kept.length ? [] : [h('div', {class: 'werk-empty'}, S.chargement ? 'Loading from GitHub…' : S.prs.length ? 'No matching reviews.' : 'No reviews for now.')]),
   );
   box.scrollTop = top;
+}
+
+const LIGNES = 50; // shortcut: 50 squads and 50 people shown at once, typing finds the others; page the list if scrolling it becomes a need
+const estSquad = id => id.includes('/');
+const nomDe = id => S.gens.equipes.find(e => e.cle === id)?.nom ?? S.gens.personnes.find(p => p.login === id)?.nom ?? id;
+let suivreGens = () => {};
+
+/** What the mod knows of the squads and people. It reads GitHub in the background, then sends a `gens` event. */
+async function chargerGens(p) {
+  try {
+    S.gens = await rpc('gens', p);
+  } catch (e) {
+    S.gens = {...S.gens, erreurs: [e.message], lecture: false};
+  }
+  suivreGens();
+  if (S.choix.length) dessinerPrs(); // without a choice, the squads change nothing in the list
+}
+
+/** The field that suggests squads and people, then the chosen ones, each with a button to remove it. */
+function champGens() {
+  let list = [];
+  let at = 0;
+  const rows = h('div', {role: 'listbox', id: 'gens', tabindex: '-1', 'aria-label': 'Squads and people'});
+  const notes = h('div', {role: 'status', class: 'muted'});
+  const box = h('div', {class: 'gens', hidden: true, onmousedown: e => e.preventDefault()}, rows, notes); // a click leaves the focus in the field
+  const chips = h('div', {class: 'puces', role: 'group', 'aria-label': 'Chosen squads and people'});
+  const dit = h('div', {role: 'status', class: 'lu'}); // heard by a screen reader, not seen
+
+  const marquer = i => {
+    at = i;
+    const options = rows.querySelectorAll('[role=option]');
+    options.forEach((o, n) => o.setAttribute('aria-selected', String(n === at)));
+    if (options[at]) input.setAttribute('aria-activedescendant', options[at].id);
+    else input.removeAttribute('aria-activedescendant');
+  };
+  const voir = () => rows.querySelector('[aria-selected=true]')?.scrollIntoView({block: 'nearest'});
+  const option = x => {
+    const n = list.indexOf(x);
+    return h('div', {role: 'option', id: `gens-${n}`, onclick: () => choisir(x.id), onmousemove: () => n !== at && marquer(n)},
+      h('b', null, x.nom), h('span', {class: 'muted grow'}, x.id !== x.nom && x.id), x.prs > 0 && h('span', {class: 'muted'}, s(x.prs, 'PR')));
+  };
+  /** Opens the suggestions, or redraws them. `garde`: the one to leave highlighted if it is still there. */
+  const montrer = garde => {
+    const all = R.suggestions(S.gens, S.prs, S.choix, input.value);
+    const groups = [['Squads', all.filter(x => estSquad(x.id))], ['People', all.filter(x => !estSquad(x.id))]].map(([name, l]) => [name, l.slice(0, LIGNES)]).filter(([, l]) => l.length);
+    list = groups.flatMap(([, l]) => l);
+    rows.replaceChildren(...groups.map(([name, l]) => h('div', {role: 'group', 'aria-labelledby': `gens-${name}`}, h('div', {role: 'presentation', id: `gens-${name}`, class: 'titre'}, name), l.map(option))));
+    const more = all.length - list.length;
+    notes.replaceChildren(...[
+      S.gens.lecture ? 'Loading squads and people from GitHub…' : !all.length && 'No squad or person matches.',
+      more > 0 && `${more} more: type a name to find them.`,
+      ...S.gens.erreurs,
+    ].filter(Boolean).map(t => h('p', null, t)));
+    box.hidden = false;
+    input.setAttribute('aria-expanded', String(list.length > 0));
+    marquer(Math.max(0, list.findIndex(x => x.id === garde)));
+    voir();
+  };
+  const fermer = () => {
+    box.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+  };
+
+  const poser = (ids, fait) => {
+    S.choix = ids;
+    garderVue();
+    suivreGens();
+    dessinerPrs();
+    dit.textContent = `${fait}. ${s(document.querySelectorAll('.pr').length, 'PR')} in the list.`;
+  };
+  const choisir = id => {
+    input.value = '';
+    fermer();
+    poser([...S.choix, id], `${nomDe(id)} added`);
+  };
+  const retirer = id => {
+    input.focus();
+    poser(S.choix.filter(x => x !== id), `${nomDe(id)} removed`);
+  };
+
+  const touche = e => {
+    if (e.isComposing) return;
+    const step = {ArrowDown: 1, ArrowUp: -1}[e.key];
+    if (step) {
+      e.preventDefault();
+      if (box.hidden) montrer();
+      else if (list.length) {
+        marquer((at + step + list.length) % list.length);
+        voir();
+      }
+    } else if (e.key === 'Enter' && !box.hidden && list[at]) {
+      e.preventDefault();
+      choisir(list[at].id);
+    } else if (e.key === 'Escape') {
+      if (box.hidden) input.value = '';
+      fermer();
+    } else if (e.key === 'Backspace' && !e.repeat && !input.value && S.choix.length) retirer(S.choix.at(-1));
+  };
+  const input = h('input', {
+    class: 'werk-input', type: 'text', role: 'combobox', placeholder: 'Squad or person', 'aria-label': 'Filter by squad or person', 'aria-autocomplete': 'list',
+    'aria-expanded': 'false', 'aria-controls': 'gens', autocomplete: 'off', spellcheck: 'false',
+    oninput: () => montrer(), onclick: () => box.hidden && montrer(), onblur: fermer, onkeydown: touche,
+  });
+
+  suivreGens = () => {
+    redessiner(chips, ...S.choix.map(id => h('span', {class: 'werk-badge', title: id}, h('span', null, nomDe(id)), h('button', {type: 'button', 'data-cle': id, 'aria-label': `Remove ${nomDe(id)}`, onclick: () => retirer(id)}, h('werk-icon', {name: 'x', size: '12'})))));
+    if (!box.hidden) montrer(list[at]?.id);
+  };
+  suivreGens();
+  return [h('div', {class: 'choisir'}, input, box, dit), chips];
 }
 
 function dessinerListe() {
@@ -180,9 +347,10 @@ function dessinerListe() {
   }}, Object.entries(items).map(([k, n]) => h('option', {value: k, selected: S[key] === k}, n)));
   $('liste').replaceChildren(
     h('div', {class: 'outils'},
-      h('div', {class: 'row'}, h('h1', {class: 'grow'}, 'Reviews given'), bouton('Refresh', () => charger(), {style: 'werk-btn-sm', id: 'actualiser'})),
+      h('div', {class: 'row'}, h('h1', {class: 'grow'}, 'Reviews given'), bouton('Refresh', () => (chargerGens({relire: true}), charger()), {style: 'werk-btn-sm', id: 'actualiser'})),
       h('input', {class: 'werk-input', type: 'search', placeholder: 'Title, repo, author, number', 'aria-label': 'Search for a PR', value: S.cherche, oninput: e => ((S.cherche = e.target.value), dessinerPrs())}),
-      h('div', {class: 'filtres'}, choix('filtre', FILTRES, 'Filter by status'), choix('groupe', GROUPES, 'Group by'))),
+      h('div', {class: 'filtres'}, choix('filtre', FILTRES, 'Filter by status'), choix('groupe', GROUPES, 'Group by')),
+      champGens()),
     h('div', {class: 'prs'}));
   dessinerPrs();
 }
@@ -223,11 +391,11 @@ async function ouvrir(p) {
     const r = await rpc('pr', {repo: p.repo, number: p.number});
     if (S.cle !== key) return;
     S.d = r;
-    if (!r.review.pending && !r.review.brouillons.length && !r.review.envoyees.length && S.onglet === 'commentaires') S.onglet = 'pr';
+    if (!r.review.pending && !r.review.brouillons.length && !r.review.envoyees.length && !r.review.final && S.onglet === 'commentaires') S.onglet = 'pr';
     dessiner();
     $('detail').scrollTop = 0;
   } catch (e) {
-    if (S.cle === key) $('detail').replaceChildren(h('div', {class: 'corps'}, h('div', {class: 'note erreur'}, e.message), h('p', {style: 'margin-top:12px'}, bouton('Retry', () => ouvrir(p)))));
+    if (S.cle === key) $('detail').replaceChildren(h('div', {class: 'corps'}, h('div', {class: 'note erreur'}, e.message), h('p', {style: 'margin-top:12px'}, bouton('Retry', () => ouvrir(p), {disabled: false}))));
   }
 }
 
@@ -249,14 +417,14 @@ function dessiner() {
 
 // --- PR tab, like on GitHub -----------------------------------------------------------------------------------------
 
-const entete = (who, text, url, ...more) => h('header', null, avatar(who), h('b', null, who?.login ?? 'ghost'), h('span', {class: 'muted'}, text), ...more, h('span', {class: 'grow'}), url && lien(url, 'Link'));
+const entete = (who, text, url, ...more) => h('header', null, avatar(who), h('b', null, who?.login ?? 'ghost'), h('span', {class: 'muted'}, text), ...more, h('span', {class: 'grow'}), lienIcone(url));
 
 function fil(t, extrait = true) {
   const [first, ...rest] = t.comments.nodes;
   if (!first) return h('div');
   const inner = h('div', null,
     extrait && first.diffHunk && diff(first.diffHunk, {fin: 6}),
-    [first, ...rest].map(c => h('div', {class: 'reponse'}, h('div', {class: 'row', style: 'margin-bottom:6px'}, avatar(c.author), h('b', null, c.author?.login ?? 'ghost'), h('span', {class: 'muted'}, quand(c.createdAt)), c.state === 'PENDING' && badge('Pending', 'warn'), lien(c.url, 'Link')), md(c.bodyHTML))));
+    [first, ...rest].map(c => h('div', {class: 'reponse'}, h('div', {class: 'row', style: 'margin-bottom:6px'}, avatar(c.author), h('b', null, c.author?.login ?? 'ghost'), h('span', {class: 'muted'}, quand(c.createdAt)), c.state === 'PENDING' && badge('Pending', 'warn'), lienIcone(c.url)), md(c.bodyHTML))));
   const title = [h('span', {class: 'grow'}, `${t.path}${t.line ? `:${t.line}` : ''}`), t.isResolved && badge('Resolved', 'good'), t.isOutdated && badge('Outdated')];
   return h('details', {class: 'fichier', style: 'margin:0', open: !t.isResolved}, h('summary', null, title), inner);
 }
@@ -312,7 +480,7 @@ function fichiers(pr) {
       st.erreur = e.message;
     }
     st.encours = false;
-    if (S.fichiers === st && S.vue === 'fichiers' && S.onglet === 'pr') draw();
+    if (S.fichiers === st && S.vue === 'fichiers' && S.onglet === 'pr') st.draw(); // in the box on screen: the page may have been drawn again
   };
   // A diff is only drawn as it nears the screen: a 1,000-file PR stays smooth.
   const eye = new IntersectionObserver(list => {
@@ -327,11 +495,12 @@ function fichiers(pr) {
     const fils = pr.reviewThreads.nodes.filter(t => t.path === f.path && t.line);
     slot.addEventListener('dessine', () => slot.replaceChildren(f.patch ? diff(f.patch, {fils}) : h('div', {class: 'werk-empty'}, h('span', null, 'GitHub does not provide the diff of this file (binary or too large). ', lien(f.lien, 'View on GitHub')))), {once: true});
     const el = h('details', {class: 'fichier', open: !big && f.status !== 'removed'},
-      h('summary', null, h('span', {class: 'grow'}, f.avant ? `${f.avant} → ${f.path}` : f.path), fils.length > 0 && badge(s(fils.length, 'thread')), f.status === 'added' && badge('New', 'good'), f.status === 'removed' && badge('Deleted', 'bad'), h('span', {class: 'plus'}, `+${f.additions}`), h('span', {class: 'moins'}, `-${f.deletions}`), lien(f.lien, 'Link')), slot);
+      h('summary', null, h('span', {class: 'grow'}, f.avant ? `${f.avant} → ${f.path}` : f.path), fils.length > 0 && badge(s(fils.length, 'thread')), f.status === 'added' && badge('New', 'good'), f.status === 'removed' && badge('Deleted', 'bad'), h('span', {class: 'plus'}, `+${f.additions}`), h('span', {class: 'moins'}, `-${f.deletions}`), lienIcone(f.lien)), slot);
     eye.observe(slot);
     return el;
   };
   const draw = () => box.replaceChildren(...st.liste.map(one), ...(st.erreur ? [h('div', {class: 'note erreur'}, st.erreur)] : []), st.encours ? h('p', {class: 'muted'}, 'Loading files…') : st.liste.length < pr.changedFiles && st.page < 30 ? bouton(`Load more (${st.liste.length} of ${pr.changedFiles})`, more) : '');
+  st.draw = draw;
   if (st.page || st.encours) draw();
   else void more();
   return box;
@@ -396,13 +565,13 @@ async function agir(method, payload, done) {
   let r = null;
   try {
     r = await rpc(method, {...cible(), ...payload});
-    if (S.cle === key) S.d.review = r.review;
+    if (S.cle === key && S.d) S.d.review = r.review;
     dire(done);
   } catch (e) {
     dire(e.message, true);
   }
   S.occupe = false;
-  if (S.cle === key && S.d) dessiner();
+  if (S.d) dessiner(); // another PR may be open by now, drawn while everything was disabled
   return r;
 }
 
@@ -522,8 +691,9 @@ function apercu() {
     close();
     const r = await agir('envoyer', {final: review.final, decision: review.decision, head: pr.headRefOid, attendu: review.comments.map(c => ({id: c.id, body: c.body}))}, 'Review sent.');
     if (r?.envoyee) {
-      void charger();
-      void ouvrir(cible());
+      S.prs = S.prs.filter(p => cle(p) !== cle(pr));
+      dessinerPrs();
+      if (S.cle === cle(pr)) void ouvrir(pr);
     }
   }, {style: 'werk-btn-primary'});
   const veil = h('div', {class: 'werk-modal-backdrop', onclick: e => e.target === veil && close(), onkeydown: e => {
@@ -547,14 +717,17 @@ function apercu() {
 
 mod.onEvent((event, data) => {
   if (event === 'analyse' && data?.key === S.cle && S.d) void analyser(false);
+  if (event === 'gens') void chargerGens({cache: true});
 });
 window.addEventListener('pagehide', () => void sauver());
 $('detail').append(h('div', {class: 'werk-empty', style: 'height:60vh'}, 'Pick a review from the list.'));
 dessinerListe();
+void chargerGens({});
 rpc('liste', {cache: true}).then(({prs, vue}) => {
   S.prs = prs;
   if (vue.filtre in FILTRES) S.filtre = vue.filtre;
   if (vue.groupe in GROUPES) S.groupe = vue.groupe;
   S.replies = new Set(vue.replies);
+  S.choix = vue.choix ?? [];
   dessinerListe();
 }).catch(() => {}).then(charger);

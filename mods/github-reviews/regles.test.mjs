@@ -66,3 +66,25 @@ test('numbers a patch and finds the piece that ends at a line', () => {
   assert.equal(R.morceau(DIFF, 'src/a.ts', 99), '');
   assert.equal(R.morceau(DIFF, 'b.ts', 1), '');
 });
+
+const GENS = {
+  equipes: [{cle: 'acme/squad-data', nom: 'Squad data', membres: ['ana', 'bo']}, {cle: 'acme/devs', nom: 'Devs', membres: ['ana', 'bo', 'cy']}],
+  personnes: [{login: 'ana', nom: 'Ana Díaz'}, {login: 'bo', nom: 'Bo Li'}, {login: 'cy', nom: null}],
+};
+const PRS = [{author: 'bo'}, {author: 'bo'}, {author: 'dependabot'}];
+
+test('suggests squads then people, the ones with PRs first, by name or login', () => {
+  const ids = (texte, choix = []) => R.suggestions(GENS, PRS, choix, texte).map(x => x.id);
+  assert.deepEqual(ids(''), ['acme/devs', 'acme/squad-data', 'bo', 'dependabot', 'ana', 'cy']);
+  assert.deepEqual(ids('dat squ'), ['acme/squad-data']);
+  assert.deepEqual(ids('diaz'), ['ana']);
+  assert.deepEqual(ids('CY'), ['cy']);
+  assert.deepEqual(ids('', ['bo', 'acme/devs']), ['acme/squad-data', 'dependabot', 'ana', 'cy']);
+  assert.deepEqual(R.suggestions(GENS, PRS, [], 'squad'), [{id: 'acme/squad-data', nom: 'Squad data', prs: 2}]);
+});
+
+test('choices add up, and a squad stands for its members', () => {
+  assert.equal(R.auteurs([], GENS), null);
+  assert.deepEqual([...R.auteurs(['acme/squad-data', 'dependabot'], GENS)], ['ana', 'bo', 'dependabot']);
+  assert.deepEqual([...R.auteurs(['acme/gone'], GENS)], []);
+});

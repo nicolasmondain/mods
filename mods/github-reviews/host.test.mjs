@@ -1,0 +1,333 @@
+// node --test
+import assert from 'node:assert/strict';
+import {EventEmitter, once} from 'node:events';
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {dirname, join} from 'node:path';
+import test, {after} from 'node:test';
+
+// host.ts reads ~/.adorno and runs the `gh` of ~/.local/bin first: a home folder of our own gives it both.
+const home = mkdtempSync(join(tmpdir(), 'github-reviews-'));
+process.env.HOME = process.env.USERPROFILE = home;
+after(() => rmSync(home, {recursive: true, force: true}));
+
+function ecrire(path, content, mode) {
+  mkdirSync(dirname(join(home, path)), {recursive: true});
+  writeFileSync(join(home, path), typeof content === 'string' ? content : JSON.stringify(content), {mode});
+}
+
+// The fake `gh` keeps each question, and gives the first reply whose `si` words are all in it, once its `apres` file is there.
+ecrire('.local/bin/gh', `#!${process.execPath}
+const fs = require('node:fs');
+let question = '';
+process.stdin.on('data', d => (question += d)).on('end', () => {
+  fs.appendFileSync(${JSON.stringify(join(home, 'gh.log'))}, question + '\\n');
+  const replies = JSON.parse(fs.readFileSync(${JSON.stringify(join(home, 'gh.json'))}, 'utf8'));
+  const found = replies.find(r => r.si.every(w => question.includes(w)));
+  const repondre = () => {
+    if (found?.apres && !fs.existsSync(found.apres)) return setTimeout(repondre, 10);
+    process.stdout.write(JSON.stringify(found ? {data: found.data, errors: found.errors} : {errors: [{message: 'No reply for ' + question}]}));
+  };
+  repondre();
+});
+`, 0o755);
+const MOI = {si: ['viewer{login}'], data: {viewer: {login: 'me'}}};
+function github(...replies) {
+  ecrire('gh.json', [MOI, ...replies]);
+  ecrire('gh.log', '');
+}
+const questions = word => readFileSync(join(home, 'gh.log'), 'utf8').split('\n').filter(q => q.includes(word)).length;
+
+const {default: mod} = await import('./host.ts');
+
+function demarrer() {
+  const rpc = {};
+  const store = new Map();
+  const bus = new EventEmitter();
+  mod.onStart({
+    storage: {get: k => store.get(k), set: (k, v) => void store.set(k, structuredClone(v)), delete: k => void store.delete(k), all: () => Object.fromEntries(store)},
+    rpc: {handle: (name, fn) => (rpc[name] = fn)},
+    ui: {registerRailPage() {}},
+    emit: name => bus.emit(name),
+    log: {info() {}, warn() {}, error() {}},
+  });
+  return {rpc, attendre: name => once(bus, name)};
+}
+
+/** `demande`: the review GitHub still expects from me, null once it is sent. */
+const pr = (number, mine = [], demande = {requestedReviewer: {login: 'me'}}) => ({
+  number, title: `PR ${number}`, url: `https://github.com/acme/app/pull/${number}`, updatedAt: `2026-01-0${number}T00:00:00Z`, additions: 1, deletions: 0,
+  changedFiles: 1, headRefOid: 'abc', repository: {nameWithOwner: 'acme/app'}, author: {login: 'ana'}, mine: {nodes: mine}, viewerLatestReviewRequest: demande,
+});
+const COMMENT = {path: 'a.ts', line: 1, body: 'issue (blocking): x'};
+const ENVOYEE = {state: 'COMMENTED', submittedAt: '2026-01-20T00:00:00Z', comments: {totalCount: 0}};
+const AVANT = {...ENVOYEE, submittedAt: '2026-01-05T00:00:00Z'};
+
+/** What the bot leaves on this computer for a PR, on a day of January. `state` is `pending` once it has put the comments on GitHub. */
+function analyse(number, {body = '', comments = [], state = 'none', jour = 10} = {}) {
+  const dir = `.adorno/runs/review-requested-202601${jour}T000000-1-1/pr-${number}`;
+  ecrire(`${dir}/analysis.json`, {repo: 'acme/app', number, headSha: 'abc', analyzedAt: `2026-01-${jour}T00:00:00Z`, review: {state}, draftBody: body || undefined});
+  ecrire(`${dir}/review-final.json`, {body, comments});
+}
+
+analyse(1, {body: 'Looks good to me.'});
+analyse(3);
+analyse(4, {body: 'Written before my last review.'});
+analyse(7, {comments: [COMMENT]});
+analyse(8, {body: 'Written after my last review.'});
+analyse(9, {body: 'One point inline.', comments: [COMMENT], state: 'pending'});
+
+test('a review is ready to send when it waits on GitHub or when the bot prepared it', async () => {
+  github({si: ['search(', 'submittedAt', 'viewerLatestReviewRequest'], data: {
+    req: {nodes: [pr(1), pr(2), pr(3), pr(4, [AVANT, ENVOYEE]), pr(7), pr(8, [AVANT])]},
+    mine: {nodes: [pr(4, [AVANT, ENVOYEE]), pr(5, [{state: 'PENDING', submittedAt: null, comments: {totalCount: 2}}], null), pr(6, [ENVOYEE], null), pr(8, [AVANT])]},
+  }});
+  const {ok, erreur, prs} = await demarrer().rpc.liste({});
+  assert.ok(ok, erreur);
+  assert.deepEqual(Object.fromEntries(prs.map(p => [p.number, p.status])), {1: 'encours', 2: 'demandee', 3: 'demandee', 4: 'demandee', 5: 'encours', 7: 'encours', 8: 'encours'});
+});
+
+/** What GitHub answers when I review #2 with this decision. */
+const envoi = decision => [
+  {si: ['addPullRequestReview(', `"e":"${decision}"`, '"b":"Fine."'], data: {addPullRequestReview: {clientMutationId: null}}},
+  {si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(2), id: 'PR_2', state: 'OPEN'}}}},
+];
+const RECHERCHE = {si: ['search('], data: {req: {nodes: [pr(2), pr(3)]}, mine: {nodes: []}}};
+const envoyer = (app, decision) => app.rpc.envoyer({repo: 'acme/app', number: 2, head: 'abc', attendu: [], decision, final: 'Fine.'});
+const numeros = async lecture => (await lecture).prs.map(p => p.number);
+
+for (const decision of ['COMMENT', 'REQUEST_CHANGES', 'APPROVE'])
+  test(`a review sent with ${decision} takes its PR out of the list at once`, async () => {
+    github(...envoi(decision), RECHERCHE);
+    const app = demarrer();
+    assert.deepEqual(await numeros(app.rpc.liste({})), [3, 2]);
+    const {envoyee, erreur} = await envoyer(app, decision);
+    assert.ok(envoyee, erreur);
+    assert.deepEqual(await numeros(app.rpc.liste({cache: true})), [3]);
+  });
+
+test('a review that waits on GitHub is sent, not written a second time', async () => {
+  const attente = {id: 'R_2', state: 'PENDING', submittedAt: null, url: '', body: '', comments: {nodes: []}};
+  github(
+    {si: ['submitPullRequestReview(', '"id":"R_2"', '"e":"APPROVE"', '"b":"Fine."'], data: {submitPullRequestReview: {clientMutationId: null}}},
+    {si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(2, [attente]), id: 'PR_2', state: 'OPEN'}}}},
+  );
+  const {envoyee, erreur} = await envoyer(demarrer(), 'APPROVE');
+  assert.ok(envoyee, erreur);
+});
+
+test('a review that GitHub refuses leaves its PR in the list', async () => {
+  github({si: ['addPullRequestReview('], data: null, errors: [{message: 'Not allowed.'}]}, ...envoi('COMMENT'), RECHERCHE);
+  const app = demarrer();
+  await app.rpc.liste({});
+  assert.equal((await envoyer(app, 'COMMENT')).erreur, 'Not allowed.');
+  assert.deepEqual(await numeros(app.rpc.liste({})), [3, 2]);
+});
+
+test('a list being read while a review is sent does not bring its PR back', async () => {
+  const parti = join(home, 'parti');
+  github(...envoi('COMMENT'), {...RECHERCHE, apres: parti});
+  const app = demarrer();
+  const lecture = app.rpc.liste({});
+  assert.ok((await envoyer(app, 'COMMENT')).envoyee);
+  writeFileSync(parti, '');
+  assert.deepEqual(await numeros(lecture), [3]);
+});
+
+test('a PR comes back when its review is requested again, a minute after the send', async t => {
+  github(...envoi('COMMENT'), RECHERCHE);
+  const app = demarrer();
+  const parti = Date.now();
+  t.mock.timers.enable({apis: ['Date'], now: parti});
+  assert.ok((await envoyer(app, 'COMMENT')).envoyee);
+  t.mock.timers.setTime(parti + 59_000);
+  assert.deepEqual(await numeros(app.rpc.liste({})), [3]);
+  t.mock.timers.setTime(parti + 61_000);
+  assert.deepEqual(await numeros(app.rpc.liste({})), [3, 2]);
+});
+
+test('a review sent on github.com takes its PR out of the list too, even if the search of GitHub is late', async () => {
+  const faite = pr(6, [ENVOYEE], null);
+  github({si: ['search('], data: {req: {nodes: [faite, pr(3)]}, mine: {nodes: [faite]}}});
+  assert.deepEqual(await numeros(demarrer().rpc.liste({})), [3]);
+});
+
+test('a text prepared with nothing to comment on is the final text', async () => {
+  github({si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(1), id: 'PR_1', state: 'OPEN'}}}});
+  const {ok, erreur, review} = await demarrer().rpc.pr({repo: 'acme/app', number: 1});
+  assert.ok(ok, erreur);
+  assert.equal(review.final, 'Looks good to me.');
+  assert.deepEqual([review.pending, review.comments, review.brouillons], [null, [], []]);
+});
+
+test('a draft set aside is no longer ready to send, one moved to the final text still is', async () => {
+  github({si: ['search('], data: {req: {nodes: [pr(7)]}, mine: {nodes: []}}}, {si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(7), id: 'PR_7', state: 'OPEN'}}}});
+  const apres = async (methode, p) => {
+    const {rpc} = demarrer();
+    const {ok, erreur} = await rpc[methode]({repo: 'acme/app', number: 7, ...p});
+    assert.ok(ok, erreur);
+    return (await rpc.liste({})).prs[0].status;
+  };
+  assert.equal(await apres('supprimer', {brouillon: 0}), 'demandee');
+  assert.equal(await apres('versTexte', {brouillons: [0]}), 'encours');
+});
+
+test('the final text I saved wins, but an emptied one only until the bot prepares another review', async t => {
+  github({si: ['search('], data: {req: {nodes: [pr(6)]}, mine: {nodes: []}}}, {si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(6), id: 'PR_6', state: 'OPEN'}}}});
+  const {rpc} = demarrer();
+  const cible = {repo: 'acme/app', number: 6};
+  const lire = async () => [(await rpc.liste({})).prs[0].status, (await rpc.pr(cible)).review.final.trim()];
+  const jour = n => t.mock.timers.setTime(Date.parse(`2026-01-${n}`));
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-01-10')});
+  assert.deepEqual(await lire(), ['demandee', '']); // nothing prepared yet
+  analyse(6, {body: 'Looks good to me.'});
+  assert.deepEqual(await lire(), ['encours', 'Looks good to me.']);
+  jour(11);
+  await rpc.brouillon({...cible, final: 'My own words.'});
+  analyse(6, {body: 'Read again.', jour: 12});
+  assert.deepEqual(await lire(), ['encours', 'My own words.']);
+  jour(13);
+  await rpc.brouillon({...cible, final: '\n'}); // emptied, but for a line break
+  assert.deepEqual(await lire(), ['demandee', '']);
+  analyse(6, {body: 'Read a third time.', comments: [COMMENT], jour: 14});
+  assert.deepEqual(await lire(), ['encours', 'Read a third time.']);
+  jour(15);
+  await rpc.supprimer({...cible, brouillon: 0}); // this saves something else than the text
+  assert.deepEqual(await lire(), ['encours', 'Read a third time.']);
+});
+
+test('an analysis without a date is ignored, and the list still works', async () => {
+  ecrire('.adorno/runs/review-requested-20260110T000000-1-1/pr-5/analysis.json', {repo: 'acme/app', number: 5, headSha: 'abc', draftBody: 'Without a date.'});
+  github({si: ['search('], data: {req: {nodes: [pr(1), pr(5)]}, mine: {nodes: []}}});
+  const {ok, erreur, prs} = await demarrer().rpc.liste({});
+  assert.ok(ok, erreur);
+  assert.deepEqual(prs.map(p => [p.number, p.status]), [[5, 'demandee'], [1, 'encours']]);
+});
+
+test('the comments already in my pending review on GitHub are not offered again as drafts', async () => {
+  const attente = {id: 'R_9', state: 'PENDING', submittedAt: null, url: '', body: 'One point inline.', comments: {nodes: [{...COMMENT, id: 'C_1', originalLine: 1, outdated: false, diffHunk: '', url: '', replyTo: null}]}};
+  github({si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(9, [attente]), id: 'PR_9', state: 'OPEN'}}}});
+  const {ok, erreur, review} = await demarrer().rpc.pr({repo: 'acme/app', number: 9});
+  assert.ok(ok, erreur);
+  assert.deepEqual([review.comments.map(c => c.body), review.brouillons], [[COMMENT.body], []]);
+});
+
+const page = (nodes, next = null) => ({nodes, pageInfo: {hasNextPage: !!next, endCursor: next}});
+const orgs = (...nodes) => ({si: ['viewer{organizations'], data: {viewer: {organizations: page(nodes)}}, errors: nodes.includes(null) ? [{message: 'Hidden.'}] : undefined});
+const REFUS = {data: null, errors: [{message: 'Resource protected by organization SAML enforcement.'}]};
+// Two pages of people, two pages of squads, and a squad with two pages of members.
+const ACME = [
+  {si: ['membersWithRole', '"c":"M1"'], data: {organization: {membersWithRole: page([{login: 'bo', name: null}])}}},
+  {si: ['membersWithRole'], data: {organization: {membersWithRole: page([{login: 'ana', name: 'Ana Díaz'}], 'M1')}}},
+  {si: ['team(slug', '"c":"T1"'], data: {organization: {team: {members: page([{login: 'bo'}])}}}},
+  {si: ['teams(', '"c":"E1"'], data: {organization: {teams: page([{slug: 'web', name: 'Web', members: page([{login: 'bo'}])}])}}},
+  {si: ['teams('], data: {organization: {teams: page([{slug: 'squad-data', name: 'Squad data', members: page([{login: 'ana'}], 'T1')}], 'E1')}}},
+];
+// `bo` is in both organizations.
+const GLOBEX = [
+  {si: ['"o":"globex"', 'membersWithRole'], data: {organization: {membersWithRole: page([{login: 'bo', name: null}, {login: 'cy', name: 'Cy'}])}}},
+  {si: ['"o":"globex"'], data: {organization: {teams: page([{slug: 'site', name: 'Site', members: page([{login: 'cy'}])}])}}},
+];
+
+test('the squads and people come from every organization, page by page, and the page never waits for them', async () => {
+  github(orgs({login: 'acme'}, null, {login: 'globex'}, {login: 'closed'}), {si: ['"o":"closed"'], ...REFUS}, ...GLOBEX, ...ACME);
+  const app = demarrer();
+  const debut = await app.rpc.gens({});
+  assert.deepEqual([debut.ok, debut.lecture, debut.personnes, debut.equipes], [true, true, [], []]);
+  await app.attendre('gens');
+  const lu = await app.rpc.gens({cache: true});
+  assert.deepEqual(lu.personnes, [{login: 'ana', nom: 'Ana Díaz'}, {login: 'bo', nom: null}, {login: 'cy', nom: 'Cy'}]);
+  assert.deepEqual(lu.equipes, [
+    {cle: 'acme/squad-data', nom: 'Squad data', membres: ['ana', 'bo']},
+    {cle: 'acme/web', nom: 'Web', membres: ['bo']},
+    {cle: 'globex/site', nom: 'Site', membres: ['cy']},
+  ]);
+  assert.deepEqual(lu.erreurs, ['GitHub hides 1 of your organizations from gh.', 'closed: Resource protected by organization SAML enforcement.']);
+});
+
+test('the squads and people are read once at a time, then again after a day', async t => {
+  github(orgs({login: 'acme'}), ...ACME);
+  const app = demarrer();
+  await app.rpc.gens({relire: true});
+  await app.rpc.gens({relire: true}); // Refresh pressed twice
+  await app.attendre('gens');
+  assert.equal(questions('viewer{organizations'), 1);
+  const lu = Date.now();
+  t.mock.timers.enable({apis: ['Date'], now: lu + 23 * 3_600_000});
+  assert.equal((await app.rpc.gens({})).lecture, false);
+  t.mock.timers.setTime(lu + 25 * 3_600_000);
+  assert.equal((await app.rpc.gens({})).lecture, true);
+  await app.attendre('gens');
+});
+
+test('an organization that refuses keeps its last known squads, and is asked again next time', async () => {
+  const mine = orgs({login: 'acme'}, {login: 'closed'});
+  github(mine, {si: ['"o":"closed"', 'membersWithRole'], data: {organization: {membersWithRole: page([])}}}, {si: ['"o":"closed"'], data: {organization: {teams: page([])}}}, ...ACME);
+  const app = demarrer();
+  await app.rpc.gens({});
+  await app.attendre('gens');
+  assert.equal((await app.rpc.gens({})).lecture, false); // read less than a day ago
+  github(mine, {si: ['"o":'], ...REFUS});
+  await app.rpc.gens({relire: true});
+  await app.attendre('gens');
+  const lu = await app.rpc.gens({cache: true});
+  assert.deepEqual([lu.equipes.length, lu.personnes.length, lu.erreurs.length], [2, 2, 2]);
+  assert.equal((await app.rpc.gens({})).lecture, true);
+  await app.attendre('gens');
+});
+
+test('an organization that GitHub hides keeps its last known squads until it answers again', async () => {
+  const app = demarrer();
+  const lire = async (...nodes) => {
+    github(orgs(...nodes), ...GLOBEX, ...ACME);
+    await app.rpc.gens({relire: true});
+    await app.attendre('gens');
+    return app.rpc.gens({cache: true});
+  };
+  const connu = await lire({login: 'acme'}, {login: 'globex'});
+  assert.deepEqual([connu.equipes.length, connu.personnes.length], [3, 3]);
+  const cache = await lire({login: 'acme'}, null);
+  assert.deepEqual([cache.equipes, cache.personnes], [connu.equipes, connu.personnes]);
+  assert.deepEqual(cache.erreurs, ['GitHub hides 1 of your organizations from gh.']);
+  assert.equal((await app.rpc.gens({})).lecture, true); // asked again at the next opening, not a day later
+  await app.attendre('gens');
+  assert.deepEqual((await lire({login: 'acme'}, {login: 'globex'})).erreurs, []);
+  assert.deepEqual((await lire({login: 'acme'})).equipes.map(e => e.cle), ['acme/squad-data', 'acme/web']); // I left the other one
+});
+
+test('after a Refresh that failed, the next opening asks GitHub again', async () => {
+  const app = demarrer();
+  github(orgs({login: 'acme'}), ...ACME);
+  await app.rpc.gens({});
+  await app.attendre('gens');
+  github({si: ['viewer{organizations'], ...REFUS});
+  await app.rpc.gens({relire: true});
+  await app.attendre('gens');
+  const lu = await app.rpc.gens({cache: true});
+  assert.deepEqual([lu.equipes.length, lu.erreurs], [2, ['Resource protected by organization SAML enforcement.']]);
+  github(orgs({login: 'acme'}), ...ACME);
+  assert.equal((await app.rpc.gens({})).lecture, true);
+  await app.attendre('gens');
+  assert.deepEqual((await app.rpc.gens({cache: true})).erreurs, []);
+});
+
+test('when GitHub gives no organization, the filter says why and the list still works', async () => {
+  github({si: ['viewer{organizations'], ...REFUS}, {si: ['search('], data: {req: {nodes: [pr(2)]}, mine: {nodes: []}}});
+  const app = demarrer();
+  await app.rpc.gens({});
+  await app.attendre('gens');
+  const lu = await app.rpc.gens({cache: true});
+  assert.deepEqual([lu.personnes, lu.equipes, lu.erreurs, lu.lecture], [[], [], ['Resource protected by organization SAML enforcement.'], false]);
+  assert.equal((await app.rpc.liste({})).prs.length, 1);
+});
+
+test('the frames of the page get an address without its query, which holds the key of the page', () => {
+  assert.match(readFileSync(new URL('./page.html', import.meta.url), 'utf8'), /<base href="\.\/">/);
+});
+
+test('the view comes back as it was left, with the chosen squads and people', async () => {
+  const {rpc} = demarrer();
+  const vue = {filtre: 'encours', groupe: 'depot', replies: ['acme/app'], choix: ['acme/squad-data', 'bo']};
+  await rpc.vue(vue);
+  assert.deepEqual((await rpc.liste({cache: true})).vue, vue);
+});

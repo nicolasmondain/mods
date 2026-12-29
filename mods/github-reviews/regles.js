@@ -89,5 +89,31 @@
     return '';
   }
 
-  root.Regles = {LABELS, lire, etiqueter, concis, ajouterNonBloquants, obstacles, lignes, morceau};
+  const plat = text => String(text ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+  /** The squads, then the people, that match a text. In each, the ones with PRs in the list come first. */
+  function suggestions(gens, prs, choix, texte) {
+    const words = plat(texte).split(/\s+/).filter(Boolean);
+    const count = new Map();
+    for (const p of prs) count.set(p.author, (count.get(p.author) ?? 0) + 1);
+    const total = logins => logins.reduce((n, l) => n + (count.get(l) ?? 0), 0);
+    const known = new Set(gens.personnes.map(p => p.login));
+    const outside = [...count.keys()].filter(l => !known.has(l)).map(login => ({login})); // bots, contributors of other organizations
+    const match = list => list
+      .filter(x => !choix.includes(x.id) && words.every(w => plat(`${x.nom} ${x.id}`).includes(w)))
+      .sort((a, b) => !!b.prs - !!a.prs || a.nom.localeCompare(b.nom));
+    return [
+      ...match(gens.equipes.map(e => ({id: e.cle, nom: e.nom, prs: total(e.membres)}))),
+      ...match([...gens.personnes, ...outside].map(p => ({id: p.login, nom: p.nom || p.login, prs: total([p.login])}))),
+    ];
+  }
+
+  /** The authors kept by the chosen squads (`org/slug`) and people (`login`). null: no filter. */
+  function auteurs(choix, gens) {
+    if (!choix.length) return null;
+    const squads = new Map(gens.equipes.map(e => [e.cle, e.membres]));
+    return new Set(choix.flatMap(id => (id.includes('/') ? squads.get(id) ?? [] : id)));
+  }
+
+  root.Regles = {LABELS, lire, etiqueter, concis, ajouterNonBloquants, obstacles, lignes, morceau, suggestions, auteurs};
 })(globalThis);

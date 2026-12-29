@@ -85,7 +85,7 @@ function analysisIn(dir: string): Locale | null {
   if (known) return known;
   try {
     const a = JSON.parse(readFileSync(join(dir, 'analysis.json'), 'utf8'));
-    if (!a.repo || !a.number) return null;
+    if (!a.repo || !a.number || !a.analyzedAt) return null;
     const found = {dir, a};
     seen.set(dir, found);
     return found;
@@ -132,10 +132,28 @@ const readJson = (path: string) => {
   }
 };
 
+/** What the bot prepared since my last review: a text, and the comments that are neither on GitHub nor set aside. */
+function prepared(l: Locale | undefined, reviews: any[]) {
+  const lastSent = reviews.map(x => x.submittedAt ?? '').sort().pop() ?? '';
+  if (!l || String(l.a.analyzedAt) <= lastSent) return null; // an analysis older than my last review is out of date
+  const final = readJson(join(l.dir, 'review-final.json'));
+  const {ecartes} = note(`${l.a.repo}#${l.a.number}`);
+  const skip = ecartes?.at === l.a.analyzedAt ? ecartes.idx : [];
+  const comments = l.a.review?.state === 'pending' ? [] : (final?.comments ?? []).map((c: any, idx: number) => ({...c, idx})).filter((c: any) => !skip.includes(c.idx));
+  return {dir: l.dir, at: l.a.analyzedAt, texte: l.a.draftBody || final?.body || '', comments};
+}
+
+/** The final text I saved in the page. An emptied one only counts until the bot prepares another review. */
+function savedText(key: string, bot: {at: string} | null) {
+  const {final, finalAt} = note(key);
+  // shortcut: a text emptied in a page opened before that review hides it too; have the page say which review it shows once the drafts need it as well
+  return final?.trim() || !bot || finalAt > bot.at ? final : undefined;
+}
+
 // --- GitHub ----------------------------------------------------------------------------------------------------------
 
-const ROW = `number title url updatedAt additions deletions changedFiles headRefOid repository{nameWithOwner} author{login}
-  mine:reviews(last:20,author:$me){nodes{state comments{totalCount}}}`;
+const ROW = `number title url updatedAt additions deletions changedFiles headRefOid repository{nameWithOwner} author{login} viewerLatestReviewRequest{id}
+  mine:reviews(last:20,author:$me){nodes{state submittedAt comments{totalCount}}}`;
 
 /** The open PRs, created less than a month ago, where my review is still to write or to send. */
 async function fetchList() {
@@ -148,16 +166,19 @@ async function fetchList() {
     {me: await me()},
     true,
   );
-  const requested = new Set((d.req?.nodes ?? []).filter(Boolean).map((p: any) => p.url));
   const all = new Map<string, any>();
   for (const p of [...(d.req?.nodes ?? []), ...(d.mine?.nodes ?? [])]) if (p?.url) all.set(p.url, p);
   const local = locales();
   const prs = [];
   for (const p of all.values()) {
     const pending = p.mine.nodes.find((n: any) => n.state === 'PENDING');
-    const status = pending ? 'encours' : requested.has(p.url) ? 'demandee' : null;
-    if (!status) continue; // review already sent, and not requested again
-    const l = local.get(`${p.repository.nameWithOwner}#${p.number}`);
+    // The search can be several seconds late: only the PR itself says if my review is still expected.
+    if (!pending && !p.viewerLatestReviewRequest) continue;
+    const key = `${p.repository.nameWithOwner}#${p.number}`;
+    const l = local.get(key);
+    const bot = prepared(l, p.mine.nodes);
+    const texte = bot && (savedText(key, bot) ?? bot.texte);
+    const status = pending || texte?.trim() || bot?.comments.length ? 'encours' : 'demandee';
     prs.push({
       repo: p.repository.nameWithOwner, number: p.number, title: p.title, url: p.url, author: p.author?.login ?? 'ghost',
       updatedAt: p.updatedAt, additions: p.additions, deletions: p.deletions, files: p.changedFiles, status,
@@ -203,6 +224,47 @@ async function fetchPr(r: Ref) {
 const fileLink = (r: Ref, path: string, line?: number | null) =>
   `https://github.com/${r.repo}/pull/${r.number}/files#diff-${createHash('sha256').update(path).digest('hex')}${line ? `R${line}` : ''}`;
 
+// --- Squads and people of my organizations -----------------------------------------------------------------------------
+
+type Org = {login: string; personnes: {login: string; nom: string | null}[]; equipes: {cle: string; nom: string; membres: string[]}[]; erreur?: string};
+const GENS_MS = 24 * 3_600_000;
+const INFO = 'pageInfo{hasNextPage endCursor}';
+
+/** Every node of a GitHub list, page after page. A node is null when GitHub refuses it. */
+async function tout(lire: (after: string | null) => Promise<any>, after: string | null = null): Promise<any[]> {
+  const {nodes, pageInfo} = await lire(after);
+  return [...nodes, ...(pageInfo.hasNextPage ? await tout(lire, pageInfo.endCursor) : [])];
+}
+
+async function fetchOrg(o: string): Promise<Org> {
+  const [people, teams] = await Promise.all([
+    tout(c => gql(`query($o:String!,$c:String){organization(login:$o){membersWithRole(first:100,after:$c){${INFO} nodes{login name}}}}`, {o, c}).then(d => d.organization.membersWithRole)),
+    tout(c => gql(`query($o:String!,$c:String){organization(login:$o){teams(first:50,after:$c){${INFO} nodes{slug name members(first:100){${INFO} nodes{login}}}}}}`, {o, c}).then(d => d.organization.teams)),
+  ]);
+  const equipes: Org['equipes'] = [];
+  for (const t of teams.filter(Boolean)) {
+    const {nodes, pageInfo} = t.members;
+    const suite = !pageInfo.hasNextPage ? [] : await tout(c => gql(`query($o:String!,$s:String!,$c:String){organization(login:$o){team(slug:$s){members(first:100,after:$c){${INFO} nodes{login}}}}}`, {o, s: t.slug, c}).then(d => d.organization.team.members), pageInfo.endCursor);
+    equipes.push({cle: `${o}/${t.slug}`, nom: t.name, membres: [...nodes, ...suite].filter(Boolean).map((m: any) => m.login)});
+  }
+  return {login: o, personnes: people.filter(Boolean).map(p => ({login: p.login, nom: p.name || null})), equipes};
+}
+
+/** Reads my organizations again. One that refuses, or that GitHub hides, keeps its last known squads and people. Returns what is missing. */
+async function lireGens(): Promise<string> {
+  const avant: Org[] = ctx.storage.get('gens')?.orgs ?? [];
+  const mine = await tout(c => gql(`query($c:String){viewer{organizations(first:100,after:$c){${INFO} nodes{login}}}}`, {c}, true).then(d => d.viewer.organizations));
+  const orgs: Org[] = [];
+  for (const {login: o} of mine.filter(Boolean))
+    orgs.push(await fetchOrg(o).catch((e: any) => ({personnes: [], equipes: [], ...avant.find(x => x.login === o), login: o, erreur: String(e?.message ?? e).slice(0, 200)})));
+  const cachees = mine.length - orgs.length;
+  // GitHub does not name the ones it hides: every organization it no longer gives stays as it was.
+  if (cachees) orgs.push(...avant.filter(x => !orgs.some(y => y.login === x.login)));
+  // After a refusal, the next opening asks again instead of waiting a day.
+  ctx.storage.set('gens', {at: cachees || orgs.some(x => x.erreur) ? 0 : Date.now(), orgs});
+  return cachees ? `GitHub hides ${cachees} of your organizations from gh.` : '';
+}
+
 // --- Mod ---------------------------------------------------------------------------------------------------------------
 
 // The minimum lengths reject a filler answer ("x"), which Claude sometimes gives on the first try.
@@ -239,7 +301,7 @@ const jobs = new Map<string, {since: number; erreur?: string}>();
 const busy = new Set<string>();
 
 const note = (key: string) => ctx.storage.get(`pr:${key}`) ?? {};
-const setNote = (key: string, patch: Record<string, any>) => ctx.storage.set(`pr:${key}`, {...note(key), ...patch, at: Date.now()});
+const setNote = (key: string, patch: Record<string, any>) => ctx.storage.set(`pr:${key}`, {...note(key), ...patch, ...('final' in patch && {finalAt: new Date().toISOString()}), at: Date.now()});
 
 /** My comments and the final text, in the shape the page shows. */
 function review(r: Ref, pr: any) {
@@ -250,25 +312,19 @@ function review(r: Ref, pr: any) {
     id: c.id, body: c.body, path: c.path, line: c.line ?? c.originalLine, outdated: c.outdated, hunk: c.diffHunk, url: c.url,
     fichier: fileLink(r, c.path, c.outdated ? null : c.line), reponse: !!c.replyTo, valide: n.valides?.[c.id] === c.body,
   });
-  const l = locales().get(r.key);
-  const lastSent = sent.map((x: any) => x.submittedAt ?? '').sort().pop() ?? '';
-  const current = l && String(l.a.analyzedAt) > lastSent ? l : null; // an analysis older than my last review is out of date
-  const prepare = current ? readJson(join(current.dir, 'review-final.json')) : null;
+  const bot = prepared(locales().get(r.key), pr.mine.nodes);
   let brouillons: any[] = [];
-  if (current && current.a.review?.state !== 'pending') {
-    const skip = n.ecartes?.at === current.a.analyzedAt ? n.ecartes.idx : [];
-    const list = prepare?.comments ?? [];
+  if (bot?.comments.length) {
     let diff = '';
     try {
-      diff = list.length ? readFileSync(join(current.dir, 'pr.diff'), 'utf8') : '';
+      diff = readFileSync(join(bot.dir, 'pr.diff'), 'utf8');
     } catch {
       // no saved diff: the comment shows without its excerpt
     }
-    brouillons = list
-      .map((c: any, idx: number) => ({idx, body: c.body, path: c.path, line: c.line, side: c.side ?? 'RIGHT', hunk: R.morceau(diff, c.path, c.line, c.side), fichier: fileLink(r, c.path, c.line)}))
-      .filter((c: any) => !skip.includes(c.idx));
+    brouillons = bot.comments
+      .map((c: any) => ({idx: c.idx, body: c.body, path: c.path, line: c.line, side: c.side ?? 'RIGHT', hunk: R.morceau(diff, c.path, c.line, c.side), fichier: fileLink(r, c.path, c.line)}));
   }
-  const origine = pending?.body?.trim() ? pending.body : (current?.a.draftBody || prepare?.body || '');
+  const origine = pending?.body?.trim() ? pending.body : (bot?.texte ?? '');
   const comments = (pending?.comments.nodes ?? []).map(shape);
   const envoyees = sent.map((x: any) => ({id: x.id, state: x.state, at: x.submittedAt, url: x.url, body: x.body, comments: x.comments.nodes.filter((c: any) => !c.replyTo).map(shape)})).filter((x: any) => x.body || x.comments.length).reverse();
   // An edit lasts as long as its comment is shown: one left behind would block the send for good.
@@ -277,7 +333,7 @@ function review(r: Ref, pr: any) {
   return {
     pending: pending && {id: pending.id, url: pending.url},
     comments, brouillons, origine,
-    final: n.final ?? origine,
+    final: savedText(r.key, bot) ?? origine,
     decision: n.decision ?? (bloque ? 'REQUEST_CHANGES' : 'COMMENT'),
     edits: Object.fromEntries(Object.entries(n.edits ?? {}).filter(([id]) => shown.has(id))),
     envoyees,
@@ -410,15 +466,42 @@ export default {
         }
       });
 
+    const envoyees = new Map<string, number>(); // PR → when I sent its review
+    /** Saves the list without the PRs I reviewed less than a minute ago: an answer of GitHub can be older than the review. */
+    const garder = (prs: any[]) => {
+      const l = {prs: prs.filter(p => (envoyees.get(`${p.repo}#${p.number}`) ?? 0) < Date.now() - 60_000)};
+      ctx.storage.set('liste', l);
+      return l;
+    };
     let loading: Promise<any> | null = null;
     const refresh = () =>
       (loading ??= fetchList()
-        .then(l => (ctx.storage.set('liste', l), l))
+        .then(l => garder(l.prs))
         .finally(() => (loading = null)));
     handle('liste', async p => (p?.cache ? {prs: ctx.storage.get('liste')?.prs ?? [], vue: ctx.storage.get('vue') ?? {}} : refresh()));
     handle('vue', p => {
-      ctx.storage.set('vue', {filtre: String(p?.filtre), groupe: String(p?.groupe), replies: (p?.replies ?? []).map(String).slice(0, 100)});
+      ctx.storage.set('vue', {filtre: String(p?.filtre), groupe: String(p?.groupe), replies: (p?.replies ?? []).map(String).slice(0, 100), choix: (p?.choix ?? []).map(String).slice(0, 100)});
       return {};
+    });
+    let lecture: Promise<void> | null = null;
+    let refus = '';
+    // Answers with what is known, and reads GitHub in the background: `gens` tells the page when it is done.
+    handle('gens', p => {
+      const vu = ctx.storage.get('gens');
+      if (!p?.cache && !lecture && (p?.relire || refus || !(vu?.at > Date.now() - GENS_MS)))
+        lecture = lireGens()
+          .then((manque: string) => void (refus = manque), (e: any) => void (refus = String(e?.message ?? e).slice(0, 200)))
+          .finally(() => {
+            lecture = null;
+            ctx.emit('gens', {});
+          });
+      const orgs: Org[] = vu?.orgs ?? [];
+      return {
+        personnes: [...new Map(orgs.flatMap(o => o.personnes).map(x => [x.login, x])).values()], // someone can be in two organizations
+        equipes: orgs.flatMap(o => o.equipes),
+        erreurs: [refus, ...orgs.map(o => o.erreur && `${o.login}: ${o.erreur}`)].filter(Boolean),
+        lecture: !!lecture,
+      };
     });
     handle('pr', async p => {
       const r = ref(p);
@@ -528,6 +611,8 @@ export default {
       if (pending) await gql('mutation($id:ID!,$e:PullRequestReviewEvent!,$b:String){submitPullRequestReview(input:{pullRequestReviewId:$id,event:$e,body:$b}){clientMutationId}}', {id: pending.id, e: p.decision, b: final});
       else await gql('mutation($id:ID!,$e:PullRequestReviewEvent!,$b:String,$c:GitObjectID!){addPullRequestReview(input:{pullRequestId:$id,event:$e,body:$b,commitOID:$c}){clientMutationId}}', {id: pr.id, e: p.decision, b: final, c: pr.headRefOid});
       ctx.storage.delete(`pr:${r.key}`);
+      envoyees.set(r.key, Date.now());
+      garder(ctx.storage.get('liste')?.prs ?? []);
       ctx.log.info('review sent', r.key, p.decision);
       return {envoyee: true};
     });
