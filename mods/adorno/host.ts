@@ -61,10 +61,21 @@ function kill() {
   server = null;
 }
 
+/** Stops the server the mod started, and waits until it is gone: it holds the port until then. */
+async function stopServer() {
+  const old = server;
+  if (!old) return;
+  const gone = new Promise(resolve => old.once('exit', resolve));
+  kill();
+  base = '';
+  await Promise.race([gone, new Promise(resolve => setTimeout(resolve, 5000))]);
+}
+
 async function start(): Promise<string> {
   // A `kit serve` started by hand serves the same runs: reuse it, and never stop it.
   const usual = `http://127.0.0.1:${PORT}`;
   if (await answers(usual)) return usual;
+  await stopServer(); // one that no longer answers would stay behind, with nothing left to stop it
   const dir = checkout();
   shellPath ||= await terminalPath();
   // Port taken by another program: any free port will do, the server prints its own.
@@ -297,13 +308,7 @@ export default {
     // The server keeps the list of files from its start: once the clone is updated, it has to be restarted.
     ctx.rpc.handle('relancer', async () => {
       lastError = '';
-      const old = server;
-      if (old) {
-        const gone = new Promise(resolve => old.once('exit', resolve));
-        kill();
-        base = '';
-        await Promise.race([gone, new Promise(resolve => setTimeout(resolve, 5000))]);
-      }
+      await stopServer();
       return {ok: true};
     });
     ctx.rpc.handle('lire', async (p: any) => {
