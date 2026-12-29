@@ -43,6 +43,7 @@ Pending comments stay visible to you alone until you send the review. **Editing 
 - The list reads up to 60 requested PRs and 60 reviewed PRs.
 - Squads and people are read once a day, or when you press **Refresh**. If GitHub refuses an organization, the reason shows under the suggestions.
 - The analysis skips part of very large diffs, and says so.
+- When Adorno analyzes a PR again, its new comments replace the drafts. What you typed in a draft without adding it is dropped, unless the new analysis has that same draft.
 - Mermaid diagrams are drawn in the desktop app. Anywhere else, or if a diagram has a mistake, its code shows.
 - Tested on macOS with n8n Werk 0.1.111. Windows and Linux are untested.
 
