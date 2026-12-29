@@ -448,11 +448,12 @@ function bande(pr) {
     cellule('Threads', s(ouverts, 'open thread'), icone('message-square', 11, 'doux'), h('code', null, String(ouverts))));
 }
 
-/** Shows a tab. The tabs stay where they are on screen. */
-function aller(k) {
+/** Shows a tab, or a view of the PR tab. The tabs stay where they are on screen. */
+function aller(onglet, vue = S.vue) {
   const box = $('detail');
   const y = box.scrollTop;
-  S.onglet = k;
+  S.onglet = onglet;
+  S.vue = vue;
   dessiner();
   box.scrollTop = Math.min(y, box.querySelector('.entete').offsetHeight);
 }
@@ -522,7 +523,7 @@ function vuePr() {
   const vues = {conversation: ['Conversation'], commits: ['Commits', pr.commits.totalCount], checks: ['Checks', checks.length], fichiers: ['Files', pr.changedFiles]};
   const outils = h('div', {class: 'outils-vue'}); // filled by the files
   const barre = h('div', {class: 'barre'},
-    h('div', {class: 'werk-tabs', role: 'group', 'aria-label': 'Show'}, Object.entries(vues).map(([k, [name, n]]) => h('button', {type: 'button', class: `werk-tab${S.vue === k ? ' active' : ''}`, 'data-vue': k, 'data-cle': `vue-${k}`, 'aria-pressed': String(S.vue === k), onclick: () => ((S.vue = k), dessiner())}, name, compte(n)))),
+    h('div', {class: 'werk-tabs', role: 'group', 'aria-label': 'Show'}, Object.entries(vues).map(([k, [name, n]]) => h('button', {type: 'button', class: `werk-tab${S.vue === k ? ' active' : ''}`, 'data-vue': k, 'data-cle': `vue-${k}`, 'aria-pressed': String(S.vue === k), onclick: () => aller('pr', k)}, name, compte(n)))),
     h('span', {class: 'grow'}), outils);
   mesure.disconnect();
   mesure.observe(barre);
