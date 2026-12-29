@@ -133,7 +133,7 @@ const readJson = (path: string) => {
 };
 
 /** A draft is known by what it says and where: at the same position, the next analysis has another comment. */
-const draftId = (c: any) => createHash('sha1').update(JSON.stringify([c.path, c.side, c.line, c.body])).digest('hex');
+const draftId = (c: any) => createHash('sha1').update(JSON.stringify([c.path, c.side ?? 'RIGHT', c.line, c.body])).digest('hex');
 
 /** What the bot prepared since my last review: a text, and the comments that are neither on GitHub nor set aside. */
 function prepared(l: Locale | undefined, reviews: any[]) {

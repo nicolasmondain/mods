@@ -232,7 +232,8 @@ test('the words I typed stay with their draft, wherever the next analysis puts i
   const {id} = (await rpc.pr(cible)).review.brouillons[1];
   await rpc.brouillon({...cible, edits: {[id]: 'issue (blocking): my words'}});
   assert.deepEqual(brouillons(await rpc.pr(cible)), ['one', 'my words']);
-  analyse(11, {comments: [point(2, 'two'), point(3, 'three')], jour: 12});
+  // the bot leaves the side out at times: it is then the right one
+  analyse(11, {comments: [{...point(2, 'two'), side: 'RIGHT'}, point(3, 'three')], jour: 12});
   assert.deepEqual(brouillons(await rpc.pr(cible)), ['my words', 'three']);
   analyse(11, {comments: [point(4, 'four')], jour: 13});
   assert.deepEqual(brouillons(await rpc.pr(cible)), ['four']);
