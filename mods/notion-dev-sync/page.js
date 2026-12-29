@@ -11,6 +11,8 @@ let drawn;
 let refused = '';
 /** Check now was pressed: its answer is read out. The checks made every 5 minutes are not. */
 let asked = false;
+/** When a key was last pressed in the list. */
+let typedAt = 0;
 
 function el(tag, {key, ...props}, ...content) {
   const element = Object.assign(document.createElement(tag), props);
@@ -28,7 +30,7 @@ function when(at) {
   return today ? `at ${time}` : `on ${date.toLocaleDateString('en-GB', {day: 'numeric', month: 'long'})} at ${time}`;
 }
 
-const heading = (tag, props, title, tasks) => el(tag, props, title, el('span', {className: 'count'}, String(tasks.length)));
+const heading = (tag, props, title, tasks) => el(tag, props, title, ' ', el('span', {className: 'count'}, String(tasks.length)));
 const about = ({id, title, url, detail}) => el('div', {}, el('a', {key: `title ${id}`, href: url}, title), el('p', {className: 'detail'}, detail));
 
 function startRow(task, projects) {
@@ -78,15 +80,15 @@ function tell(...problems) {
 
 function draw({at, error, warning, reading, projects, groups}) {
   $('state').ariaLive = asked ? 'polite' : 'off';
-  $('state').textContent = reading ? 'Checking Notion…' : at ? `${error ? 'Last good check' : 'Checked'} ${when(at)}` : 'Not checked yet';
+  $('state').textContent = reading ? 'Checking Notion…' : at ? `${error ? 'Last good check' : 'Checked'} ${when(at)}` : error ? 'No good check yet' : 'Not checked yet';
   if (!reading) asked = false;
   tell(refused, error && `The last check failed. ${error}`, warning);
 
   const start = groups.start.map(({id, title, url, detail}) => [id, title, url, detail]);
   const next = JSON.stringify([at !== null, projects, {...groups, start}]);
   if (next !== drawn) {
-    // An open dropdown would close under the user's hand.
-    if ($('groups').querySelector('select:open')) return void setTimeout(load, RETRY_MS);
+    // An open dropdown would close under the user's hand, and a closed one would forget the letters typed so far.
+    if ($('groups').querySelector('select:open') || Date.now() - typedAt < RETRY_MS) return void setTimeout(load, RETRY_MS);
     drawn = next;
     const key = document.activeElement?.dataset.key;
     $('groups').replaceChildren(...(at ? parts(groups, projects) : []));
@@ -115,5 +117,6 @@ $('check').addEventListener('click', () => {
   refused = '';
   load('check');
 });
+$('groups').addEventListener('keydown', () => { typedAt = Date.now(); });
 onEvent(() => load());
 load();
