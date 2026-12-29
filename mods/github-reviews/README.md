@@ -48,7 +48,7 @@ Pending comments stay visible to you alone until you send the review. **Editing 
 - The analysis skips part of very large diffs, and says so.
 - When Adorno analyzes a PR again, its new comments replace the drafts. What you typed in a draft without adding it is dropped, unless the new analysis has that same draft.
 - Mermaid diagrams are drawn in the desktop app. Anywhere else, or if a diagram has a mistake, its code shows.
-- Tested on macOS with n8n Werk 0.1.111. Windows and Linux are untested.
+- Tested on macOS with n8n Werk 0.1.112. Windows and Linux are untested.
 
 ## Permissions and data
 
