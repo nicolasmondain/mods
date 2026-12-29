@@ -585,7 +585,7 @@ function etiquette(body) {
 /** genre: `attente` (in my pending review), `brouillon` (prepared by adorno, not on GitHub), `envoye` (already sent). */
 function carteCommentaire(c, genre) {
   const {review} = S.d;
-  const id = genre === 'brouillon' ? `b${c.idx}` : c.id;
+  const {id} = c;
   const text = () => review.edits[id] ?? c.body;
   const tag = h('span', null, etiquette(text()));
   const state = h('span', {class: 'muted'});
@@ -611,7 +611,7 @@ function carteCommentaire(c, genre) {
     tag.replaceChildren(c.reponse ? badge('Reply') : etiquette(area.value));
     state.textContent = dirty ? 'Edited, not on GitHub yet' : '';
     alert.replaceChildren(...(ok || genre === 'envoye' ? [] : [h('div', {class: 'note alerte row'}, h('span', {class: 'grow'}, 'Non-blocking comments go in the final text, cut to their first sentence.'),
-      bouton('Move to the final text', () => versTexte(genre === 'brouillon' ? {brouillons: [c.idx]} : {ids: [c.id]}), {style: 'werk-btn-sm', disabled: S.occupe || dirty, title: dirty ? 'Update or undo your edit first' : null}),
+      bouton('Move to the final text', () => versTexte(genre === 'brouillon' ? {brouillons: [c.id]} : {ids: [c.id]}), {style: 'werk-btn-sm', disabled: S.occupe || dirty, title: dirty ? 'Update or undo your edit first' : null}),
       bouton('Make blocking', rendre, {style: 'werk-btn-sm'}))]));
     const off = S.occupe || !area.value.trim();
     if (genre === 'attente')
@@ -621,8 +621,8 @@ function carteCommentaire(c, genre) {
         confirmer('Delete', 'Confirm deletion', () => agir('supprimer', {id: c.id, base: c.body}, 'Comment deleted.'), {style: 'werk-btn-danger'}), state);
     else if (genre === 'brouillon')
       actions.replaceChildren(
-        bouton('Add to the review', () => agir('ajouter', {brouillon: c.idx, body: area.value}, 'Added to your pending review.'), {style: 'werk-btn-primary', disabled: off || !ok}),
-        confirmer('Delete', 'Confirm deletion', () => agir('supprimer', {brouillon: c.idx}, 'Draft deleted.'), {style: 'werk-btn-danger'}), state);
+        bouton('Add to the review', () => agir('ajouter', {brouillon: c.id, body: area.value}, 'Added to your pending review.'), {style: 'werk-btn-primary', disabled: off || !ok}),
+        confirmer('Delete', 'Confirm deletion', () => agir('supprimer', {brouillon: c.id}, 'Draft deleted.'), {style: 'werk-btn-danger'}), state);
     else
       actions.replaceChildren(
         bouton('Update', () => agir('commentaire', {id: c.id, base: c.body, body: area.value}, 'Comment updated on GitHub.'), {disabled: off || !dirty}),
@@ -641,13 +641,13 @@ function vueCommentaires() {
   const {review, pr} = S.d;
   const non = c => !c.reponse && !R.lire(c.body).blocking;
   const nonIds = review.comments.filter(c => non(c) && !(c.id in review.edits)).map(c => c.id);
-  const nonIdx = review.brouillons.filter(c => non(c) && !(`b${c.idx}` in review.edits)).map(c => c.idx);
-  const total = nonIds.length + nonIdx.length;
+  const nonDrafts = review.brouillons.filter(c => non(c) && !(c.id in review.edits)).map(c => c.id);
+  const total = nonIds.length + nonDrafts.length;
   const aValider = review.comments.filter(c => !c.valide && !non(c)).length;
   const open = pr.state === 'OPEN';
   return h('div', {class: 'lecture'},
     !open && h('div', {class: 'note'}, `This PR is ${pr.state === 'MERGED' ? 'merged' : 'closed'}: a review can no longer be sent from here.`),
-    total > 1 && h('div', {class: 'note alerte row'}, h('span', {class: 'grow'}, `${total} comments are not blocking.`), confirmer('Move all to the final text', `Move the ${total} comments`, () => versTexte({ids: nonIds, brouillons: nonIdx}), {style: 'werk-btn-sm', 'data-action': 'tout-passer'})),
+    total > 1 && h('div', {class: 'note alerte row'}, h('span', {class: 'grow'}, `${total} comments are not blocking.`), confirmer('Move all to the final text', `Move the ${total} comments`, () => versTexte({ids: nonIds, brouillons: nonDrafts}), {style: 'werk-btn-sm', 'data-action': 'tout-passer'})),
     review.comments.length > 0 && [h('div', {class: 'row'}, h('h3', {class: 'section grow'}, 'In your pending review'), aValider > 1 && !modifie() && bouton('Mark all as ready', () => agir('toutValider', {}, 'Comments marked as ready.'), {style: 'werk-btn-sm'}), lien(review.pending?.url, 'View on GitHub')), review.comments.map(c => carteCommentaire(c, 'attente'))],
     review.brouillons.length > 0 && [h('h3', {class: 'section'}, 'Prepared by adorno, not on GitHub yet'), review.brouillons.map(c => carteCommentaire(c, 'brouillon'))],
     !review.comments.length && !review.brouillons.length && h('div', {class: 'werk-empty'}, 'No comments to send on this PR.'),
