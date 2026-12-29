@@ -436,6 +436,7 @@ const compte = n => n > 0 && h('span', null, String(n));
 
 /** Checks, review and threads at a glance, as in the PR tab of Source Control. */
 function bande(pr) {
+  // shortcut: counts the 60 threads and 100 checks that the host reads, page them if a PR goes past
   const checks = checksDe(pr);
   const n = r => checks.filter(c => R.resultat(c) === r).length;
   const [glyph, ton] = n('fail') ? ['circle-x', 'moins'] : n('pending') ? ['loader-circle', 'doux tourne'] : ['circle-check', checks.length ? 'plus' : 'doux'];
