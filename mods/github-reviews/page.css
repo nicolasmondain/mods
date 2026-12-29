@@ -91,8 +91,10 @@ button{font-family:inherit}
 .md table{border-collapse:collapse;display:block;overflow:auto}
 .md td,.md th{border:1px solid var(--color-hairline);padding:4px 8px;text-align:left}
 .md blockquote{border-left:3px solid var(--color-hairline-strong);padding-left:10px;color:var(--color-muted);margin-left:0}
-.schema{overflow:auto}
-.md .schema img{display:block;margin-bottom:10px}
+.schema{overflow:auto;margin-bottom:10px}
+.schema::-webkit-scrollbar{height:8px}
+.schema::-webkit-scrollbar-thumb{background:var(--color-hairline-strong);border-radius:4px}
+.md .schema>*{display:block;margin:0}
 .atelier{position:fixed;left:-9999px;width:1200px;height:800px;visibility:hidden}
 
 .fichier{border:1px solid var(--color-hairline);border-radius:var(--radius-card);overflow:clip;margin-bottom:12px;background:var(--color-surface)}
