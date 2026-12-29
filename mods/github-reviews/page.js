@@ -273,7 +273,7 @@ function champGens() {
     } else if (e.key === 'Escape') {
       if (box.hidden) input.value = '';
       fermer();
-    } else if (e.key === 'Backspace' && !input.value && S.choix.length) retirer(S.choix.at(-1));
+    } else if (e.key === 'Backspace' && !e.repeat && !input.value && S.choix.length) retirer(S.choix.at(-1));
   };
   const input = h('input', {
     class: 'werk-input', type: 'text', role: 'combobox', placeholder: 'Squad or person', 'aria-label': 'Filter by squad or person', 'aria-autocomplete': 'list',
