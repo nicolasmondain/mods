@@ -809,7 +809,7 @@ function carteCommentaire(c, genre, n) {
   const {review} = S.d;
   const {id} = c;
   const ou = `${c.path.split('/').pop()}${c.line ? `, line ${c.line}` : ''}`;
-  const card = h('article', {class: 'carte', 'data-genre': genre, 'data-id': id});
+  const dessous = h('div', {class: 'dessous'}); // alone to change: the code above it keeps its scroll
 
   const poser = body => {
     if (body === c.body) delete review.edits[id];
@@ -820,13 +820,13 @@ function carteCommentaire(c, genre, n) {
     S.edition.add(id);
     if (body !== undefined) poser(body);
     montrer();
-    viser(card, `texte:${id}`);
+    viser(dessous, `texte:${id}`);
   };
   const annuler = () => {
     S.edition.delete(id);
     poser(c.body);
     montrer();
-    viser(card, `modifier:${id}`);
+    viser(dessous, `modifier:${id}`);
   };
   const enregistrer = (body, valider) => {
     S.edition.delete(id);
@@ -894,13 +894,11 @@ function carteCommentaire(c, genre, n) {
     return [h('div', {class: 'redaction'}, area, h('div', null, tag, state, h('div', {class: 'boutons'}, bouton('Cancel', annuler, {style: 'werk-btn-ghost'}), genre === 'attente' && update, go))), alert];
   };
 
-  const montrer = () => card.replaceChildren(...[
-    h('header', null, chemin(c.path), c.outdated && h('span', {class: 'pastille'}, 'Outdated'), h('span', {class: 'grow'}), lienIcone(c.fichier, `Open ${c.path} on GitHub`)),
-    c.hunk && diff(c.hunk, {fin: 10, cible: true}),
-    h('div', {class: 'dessous'}, S.edition.has(id) || id in review.edits ? editeur() : lecture()),
-  ].filter(Boolean));
+  const montrer = () => dessous.replaceChildren(...(S.edition.has(id) || id in review.edits ? editeur() : lecture()).filter(Boolean));
   montrer();
-  return card;
+  return h('article', {class: 'carte', 'data-genre': genre, 'data-id': id},
+    h('header', null, chemin(c.path), c.outdated && h('span', {class: 'pastille'}, 'Outdated'), h('span', {class: 'grow'}), lienIcone(c.fichier, `Open ${c.path} on GitHub`)),
+    c.hunk && diff(c.hunk, {fin: 10, cible: true}), dessous);
 }
 
 const versTexte = p => agir('versTexte', {...p, final: S.d.review.final}, 'Moved to the final text.');
