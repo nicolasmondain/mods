@@ -471,7 +471,7 @@ export default {
     // Answers with what is known, and reads GitHub in the background: `gens` tells the page when it is done.
     handle('gens', p => {
       const vu = ctx.storage.get('gens');
-      if (!p?.cache && !lecture && (p?.relire || !(vu?.at > Date.now() - GENS_MS)))
+      if (!p?.cache && !lecture && (p?.relire || refus || !(vu?.at > Date.now() - GENS_MS)))
         lecture = lireGens()
           .then((manque: string) => void (refus = manque), (e: any) => void (refus = String(e?.message ?? e).slice(0, 200)))
           .finally(() => {

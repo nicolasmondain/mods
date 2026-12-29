@@ -180,6 +180,22 @@ test('an organization that GitHub hides keeps its last known squads until it ans
   assert.deepEqual((await lire({login: 'acme'})).erreurs, []);
 });
 
+test('after a Refresh that failed, the next opening asks GitHub again', async () => {
+  const app = demarrer();
+  github(orgs({login: 'acme'}), ...ACME);
+  await app.rpc.gens({});
+  await app.attendre('gens');
+  github({si: ['viewer{organizations'], ...REFUS});
+  await app.rpc.gens({relire: true});
+  await app.attendre('gens');
+  const lu = await app.rpc.gens({cache: true});
+  assert.deepEqual([lu.equipes.length, lu.erreurs], [2, ['Resource protected by organization SAML enforcement.']]);
+  github(orgs({login: 'acme'}), ...ACME);
+  assert.equal((await app.rpc.gens({})).lecture, true);
+  await app.attendre('gens');
+  assert.deepEqual((await app.rpc.gens({cache: true})).erreurs, []);
+});
+
 test('when GitHub gives no organization, the filter says why and the list still works', async () => {
   github({si: ['viewer{organizations'], ...REFUS}, {si: ['search('], data: {req: {nodes: [pr(2)]}, mine: {nodes: []}}});
   const app = demarrer();
