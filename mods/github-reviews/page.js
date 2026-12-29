@@ -307,6 +307,7 @@ function champGens() {
     input.value = '';
     fermer();
     poser([...S.choix, id], `${nomDe(id)} added`);
+    chips.scrollTop = chips.scrollHeight; // the new one is the last
   };
   const retirer = id => {
     input.focus();

@@ -40,9 +40,9 @@ const questions = word => readFileSync(join(home, 'gh.log'), 'utf8').split('\n')
 
 const {default: mod} = await import('./host.ts');
 
-function demarrer() {
+/** Starts the mod. With the `store` of another start: n8n Werk was closed, then opened again. */
+function demarrer(store = new Map()) {
   const rpc = {};
-  const store = new Map();
   const bus = new EventEmitter();
   mod.onStart({
     storage: {get: k => store.get(k), set: (k, v) => void store.set(k, structuredClone(v)), delete: k => void store.delete(k), all: () => Object.fromEntries(store)},
@@ -51,7 +51,7 @@ function demarrer() {
     emit: name => bus.emit(name),
     log: {info() {}, warn() {}, error() {}},
   });
-  return {rpc, attendre: name => once(bus, name)};
+  return {rpc, store, attendre: name => once(bus, name)};
 }
 
 /** `demande`: the review GitHub still expects from me, null once it is sent. */
@@ -187,8 +187,10 @@ test('the final text I saved wins, but an emptied one only until the bot prepare
   analyse(6, {body: 'Read again.', jour: 12});
   assert.deepEqual(await lire(), ['encours', 'My own words.']);
   jour(13);
-  await rpc.brouillon({...cible, final: '\n'}); // emptied, but for a line break
-  assert.deepEqual(await lire(), ['demandee', '']);
+  for (const final of ['', '\n']) { // emptied, then emptied but for a line break
+    await rpc.brouillon({...cible, final});
+    assert.deepEqual(await lire(), ['demandee', '']);
+  }
   analyse(6, {body: 'Read a third time.', comments: [COMMENT], jour: 14});
   assert.deepEqual(await lire(), ['encours', 'Read a third time.']);
   jour(15);
@@ -293,6 +295,10 @@ test('an organization that GitHub hides keeps its last known squads until it ans
   await app.attendre('gens');
   assert.deepEqual((await lire({login: 'acme'}, {login: 'globex'})).erreurs, []);
   assert.deepEqual((await lire({login: 'acme'})).equipes.map(e => e.cle), ['acme/squad-data', 'acme/web']); // I left the other one
+  await lire({login: 'acme'}, null);
+  const relance = demarrer(app.store);
+  assert.equal((await relance.rpc.gens({})).lecture, true); // asked again after a restart too
+  await relance.attendre('gens');
 });
 
 test('after a Refresh that failed, the next opening asks GitHub again', async () => {
