@@ -916,14 +916,18 @@ const carteFinale = () => h('section', {class: 'carte'},
 function vueCommentaires() {
   const {review, pr} = S.d;
   const non = c => !c.reponse && !R.lire(c.body).blocking;
-  const nonIds = review.comments.filter(c => non(c) && !(c.id in review.edits)).map(c => c.id);
-  const nonDrafts = review.brouillons.filter(c => non(c) && !(c.id in review.edits)).map(c => c.id);
-  const total = nonIds.length + nonDrafts.length;
+  const aPasser = () => [review.comments, review.brouillons].map(l => l.filter(c => non(c) && !(c.id in review.edits)).map(c => c.id));
+  const total = aPasser().flat().length;
+  const toutPasser = () => {
+    const [ids, brouillons] = aPasser(); // read again: a comment edited since the tab was drawn stays, with its words
+    if (ids.length + brouillons.length) void versTexte({ids, brouillons});
+    else dire('Update or undo your edits first.', true);
+  };
   const aValider = review.comments.filter(c => !c.valide && !non(c)).length;
   const open = pr.state === 'OPEN';
   return h('div', {class: 'lecture'},
     !open && h('div', {class: 'note'}, `This PR is ${pr.state === 'MERGED' ? 'merged' : 'closed'}: a review can no longer be sent from here.`),
-    total > 1 && alerte(`${total} comments are not blocking.`, confirmer('Move all to the final text', `Move the ${total} comments`, () => versTexte({ids: nonIds, brouillons: nonDrafts}), {style: 'werk-btn-sm', 'data-action': 'tout-passer'})),
+    total > 1 && alerte(`${total} comments are not blocking.`, confirmer('Move all to the final text', 'Confirm the move', toutPasser, {style: 'werk-btn-sm', 'data-action': 'tout-passer'})),
     review.comments.length > 0 && [h('div', {class: 'row'}, h('h3', {class: 'section grow'}, 'In your pending review'), aValider > 1 && !modifie() && bouton('Mark all as ready', () => agir('toutValider', {}, 'Comments marked as ready.'), {style: 'werk-btn-sm'}), lien(review.pending?.url, 'View on GitHub')), review.comments.map((c, i) => carteCommentaire(c, 'attente', i + 1))],
     review.brouillons.length > 0 && [h('h3', {class: 'section'}, 'Prepared by adorno, not on GitHub yet'), review.brouillons.map((c, i) => carteCommentaire(c, 'brouillon', review.comments.length + i + 1))],
     !review.comments.length && !review.brouillons.length && h('div', {class: 'werk-empty'}, 'No comments to send on this PR.'),
