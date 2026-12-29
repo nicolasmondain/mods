@@ -209,19 +209,20 @@ test('an organization that refuses keeps its last known squads, and is asked aga
 test('an organization that GitHub hides keeps its last known squads until it answers again', async () => {
   const app = demarrer();
   const lire = async (...nodes) => {
-    github(orgs(...nodes), ...ACME);
+    github(orgs(...nodes), ...GLOBEX, ...ACME);
     await app.rpc.gens({relire: true});
     await app.attendre('gens');
     return app.rpc.gens({cache: true});
   };
-  const connu = await lire({login: 'acme'});
-  assert.ok(connu.equipes.length && connu.personnes.length);
-  const cache = await lire(null);
+  const connu = await lire({login: 'acme'}, {login: 'globex'});
+  assert.deepEqual([connu.equipes.length, connu.personnes.length], [3, 3]);
+  const cache = await lire({login: 'acme'}, null);
   assert.deepEqual([cache.equipes, cache.personnes], [connu.equipes, connu.personnes]);
   assert.deepEqual(cache.erreurs, ['GitHub hides 1 of your organizations from gh.']);
   assert.equal((await app.rpc.gens({})).lecture, true); // asked again at the next opening, not a day later
   await app.attendre('gens');
-  assert.deepEqual((await lire({login: 'acme'})).erreurs, []);
+  assert.deepEqual((await lire({login: 'acme'}, {login: 'globex'})).erreurs, []);
+  assert.deepEqual((await lire({login: 'acme'})).equipes.map(e => e.cle), ['acme/squad-data', 'acme/web']); // I left the other one
 });
 
 test('after a Refresh that failed, the next opening asks GitHub again', async () => {
