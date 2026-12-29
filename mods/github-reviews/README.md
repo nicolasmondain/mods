@@ -28,7 +28,7 @@ Each PR has three tabs:
 ## Review rules
 
 - Comments follow [Conventional Comments](https://conventionalcomments.org), such as `issue (blocking): …`.
-- Only blocking comments are posted on the code. The others become a short list in the final text.
+- Only blocking comments are posted on the code. The others become a short list in the final text, each cut to its first sentence.
 - Every comment must be marked as ready before the review can be sent.
 - You cannot approve a PR while a blocking comment remains.
 - Sending stops if the PR or your review changed since you opened it.

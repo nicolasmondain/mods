@@ -4,8 +4,8 @@ const R = Regles;
 const $ = id => document.getElementById(id);
 const STATUTS = {encours: 'In progress', demandee: 'Requested'};
 const FILTRES = {tout: 'All', ...STATUTS};
-const GROUPES = {statut: 'By status', depot: 'By project'};
-const DECISIONS = {COMMENT: 'Comment', REQUEST_CHANGES: 'Request changes', APPROVE: 'Approved'};
+const GROUPES = {statut: 'By status', depot: 'By repo'};
+const DECISIONS = {COMMENT: 'Comment', REQUEST_CHANGES: 'Request changes', APPROVE: 'Approve'};
 const ETATS = {APPROVED: ['Approved', 'good'], CHANGES_REQUESTED: ['Changes requested', 'bad'], COMMENTED: ['Commented', ''], DISMISSED: ['Dismissed', ''], PENDING: ['Pending', 'warn']};
 
 const S = {prs: [], groupe: 'statut', filtre: 'tout', replies: new Set(), cherche: '', chargement: false, erreur: '', cle: null, d: null, onglet: 'commentaires', vue: 'conversation', fichiers: null, occupe: false};
@@ -27,7 +27,7 @@ function h(tag, props, ...kids) {
 const lien = (url, ...kids) => (/^https:\/\//.test(url ?? '') ? h('a', {href: url}, ...kids) : h('span', null, ...kids));
 const badge = (text, tone) => h('span', {class: `werk-badge${tone ? ` werk-badge-${tone}` : ''}`}, text);
 const bouton = (text, onclick, {style = '', ...props} = {}) => h('button', {type: 'button', class: `werk-btn ${style}`, onclick, disabled: S.occupe, ...props}, text);
-const s = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
+const s = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const quand = iso => {
   const min = Math.round((Date.now() - new Date(iso)) / 60000);
   if (min < 1) return 'just now';
@@ -241,7 +241,7 @@ function dessiner() {
   box.replaceChildren(
     h('div', {class: 'entete'},
       h('h2', null, pr.title, ' ', h('span', {class: 'muted'}, `#${pr.number}`)),
-      h('div', {class: 'row'}, badge(etat, ton), h('span', {class: 'muted'}, `${pr.author?.login ?? 'ghost'} · ${pr.repo}`), lien(pr.url, 'Open on GitHub'), h('span', {class: 'grow'}), bouton('Reload', () => ouvrir(cible()), {style: 'werk-btn-sm'})),
+      h('div', {class: 'row'}, badge(etat, ton), h('span', {class: 'muted'}, `${pr.author?.login ?? 'ghost'} · ${pr.repo}`), lien(pr.url, 'View on GitHub'), h('span', {class: 'grow'}), bouton('Reload', () => ouvrir(cible()), {style: 'werk-btn-sm'})),
       h('div', {class: 'onglets', role: 'tablist'}, Object.entries(tabs).map(([k, n]) => h('button', {type: 'button', class: 'onglet', role: 'tab', 'data-onglet': k, 'aria-selected': String(S.onglet === k), onclick: () => ((S.onglet = k), dessiner(), (box.scrollTop = 0))}, n)))),
     h('div', {class: 'corps', role: 'tabpanel'}, {pr: vuePr, analyse: vueAnalyse, commentaires: vueCommentaires}[S.onglet]()));
   box.scrollTop = top;
@@ -292,7 +292,7 @@ const commits = pr => h('div', {class: 'bulle', style: 'margin-top:16px'}, [...p
 const echec = c => ['FAILURE', 'ERROR', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED'].includes(c.conclusion ?? c.state);
 function controles(checks) {
   if (!checks.length) return h('div', {class: 'werk-empty'}, 'No checks on the latest commit.');
-  const tone = c => (echec(c) ? ['Failed', 'bad'] : (c.conclusion ?? c.state) === 'SUCCESS' ? ['Passed', 'good'] : ['SKIPPED', 'NEUTRAL', 'CANCELLED'].includes(c.conclusion) ? ['Skipped', ''] : ['In progress', 'warn']);
+  const tone = c => (echec(c) ? ['Failed', 'bad'] : (c.conclusion ?? c.state) === 'SUCCESS' ? ['Passed', 'good'] : ['SKIPPED', 'NEUTRAL', 'CANCELLED'].includes(c.conclusion) ? ['Ignored', ''] : ['In progress', 'warn']);
   return h('div', {class: 'bulle', style: 'margin-top:16px'}, [...checks].sort((a, b) => echec(b) - echec(a)).map(c => h('div', {class: 'ligne'}, badge(...tone(c)), h('span', {class: 'grow'}, c.name ?? c.context), lien(c.detailsUrl ?? c.targetUrl, 'Details'))));
 }
 
@@ -440,8 +440,8 @@ function carteCommentaire(c, genre) {
     const ok = c.reponse || l.blocking;
     tag.replaceChildren(c.reponse ? badge('Reply') : etiquette(area.value));
     state.textContent = dirty ? 'Edited, not on GitHub yet' : '';
-    alert.replaceChildren(...(ok || genre === 'envoye' ? [] : [h('div', {class: 'note alerte row'}, h('span', {class: 'grow'}, 'Non-blocking: it belongs in the final text.'),
-      bouton('Move to the final text', () => versTexte(genre === 'brouillon' ? {brouillons: [c.idx]} : {ids: [c.id]}), {style: 'werk-btn-sm', disabled: S.occupe || dirty, title: dirty ? 'Update the comment first' : null}),
+    alert.replaceChildren(...(ok || genre === 'envoye' ? [] : [h('div', {class: 'note alerte row'}, h('span', {class: 'grow'}, 'Non-blocking comments go in the final text, cut to their first sentence.'),
+      bouton('Move to the final text', () => versTexte(genre === 'brouillon' ? {brouillons: [c.idx]} : {ids: [c.id]}), {style: 'werk-btn-sm', disabled: S.occupe || dirty, title: dirty ? 'Update or undo your edit first' : null}),
       bouton('Make blocking', rendre, {style: 'werk-btn-sm'}))]));
     const off = S.occupe || !area.value.trim();
     if (genre === 'attente')
@@ -493,7 +493,7 @@ function vueFinale() {
   const save = bouton('Update the text', () => agir('texte', {final: review.final}, review.pending && review.final.trim() ? 'Text updated in your pending review.' : 'Text saved in Werk.'));
   const check = () => {
     const list = R.obstacles({comments: review.comments, decision: review.decision, final: review.final, mienne: pr.mienne, etat: pr.state});
-    if (modifie()) list.push('An edited comment has not been updated yet.');
+    if (modifie()) list.push('An edited comment is not on GitHub yet.');
     stop.replaceChildren(...(list.length ? [h('div', {class: 'note'}, h('b', null, 'Before sending'), h('ul', {style: 'margin:4px 0 0;padding-left:18px'}, list.map(t => h('li', null, t))))] : []));
     send.disabled = S.occupe || list.length > 0;
     save.disabled = S.occupe || review.final === review.origine;

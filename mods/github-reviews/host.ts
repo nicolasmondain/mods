@@ -78,7 +78,7 @@ function ref(p: any): Ref {
 // --- Adorno's analyses, read-only ---------------------------------------------------------------------------
 
 type Locale = {dir: string; a: any};
-const seen = new Map<string, Locale>(); // folder → analysis: once written, an analysis.json never changes PR
+const seen = new Map<string, Locale>(); // folder → analysis: once written, an analysis.json stays about the same PR
 
 function analysisIn(dir: string): Locale | null {
   const known = seen.get(dir);
