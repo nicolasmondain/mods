@@ -599,23 +599,27 @@ function fichiers(pr, outils) {
   const vu = f => vus[f.path] === f.sha; // a mark goes away when the file changes
   const plie = f => st.plis.get(f.path) ?? (vu(f) || f.status === 'removed' || f.additions + f.deletions > 600);
   const reste = () => st.liste.length < pr.changedFiles && st.page < 30; // GitHub gives 3,000 files at most
-  const more = async () => {
+  /** Reads the next page of files, and goes on while a mark is on a file that is not there yet: the ring counts them all. */
+  const more = async clic => {
     if (st.encours) return;
+    const n = st.liste.length;
     st.encours = true;
     st.erreur = '';
-    st.draw();
-    try {
-      const r = await rpc('fichiers', {...cible(), page: st.page + 1});
-      st.liste.push(...r.fichiers);
-      st.page++;
-    } catch (e) {
-      st.erreur = e.message;
+    while (st.encours) {
+      st.draw(true); // in the box on screen: the page may have been drawn again since
+      try {
+        const r = await rpc('fichiers', {...cible(), page: st.page + 1});
+        st.liste.push(...r.fichiers);
+        st.page++;
+      } catch (e) {
+        st.erreur = e.message;
+      }
+      if (S.fichiers !== st) return; // another PR is open
+      const lus = new Set(st.liste.map(f => f.path));
+      st.encours = !st.erreur && reste() && Object.keys(vus).some(p => !lus.has(p));
     }
-    st.encours = false;
-    if (S.fichiers !== st) return; // another PR is open
-    const lus = new Set(st.liste.map(f => f.path));
-    if (!st.erreur && reste() && Object.keys(vus).some(p => !lus.has(p))) return more(); // the ring counts every mark: this one may be on the next page
-    if (S.vue === 'fichiers' && S.onglet === 'pr') st.draw(); // in the box on screen: the page may have been drawn again
+    st.draw(true);
+    if (clic && document.activeElement === document.body) viser($('detail'), `plier:${st.liste[n]?.path}`); // the button is gone: on to the first new file
   };
   // A diff is only drawn as it nears the screen: a 1,000-file PR stays smooth.
   const eye = new IntersectionObserver(list => {
@@ -673,11 +677,24 @@ function fichiers(pr, outils) {
         draw();
       }}, icone(tous ? 'chevrons-up-down' : 'chevrons-down-up', 14)));
   };
-  const draw = () => {
-    const top = $('detail').scrollTop;
-    eye.disconnect();
-    box.replaceChildren(...st.liste.map(one), ...(st.erreur ? [h('div', {class: 'note erreur'}, st.erreur)] : []), st.encours ? h('p', {class: 'muted'}, 'Loading files…') : reste() ? bouton(`Load more (${st.liste.length} of ${pr.changedFiles})`, more) : '');
-    $('detail').scrollTop = top;
+  /** Draws the files again, or with `suite` only the ones that are not there yet. The file being read stays in place. */
+  const draw = suite => {
+    const detail = $('detail');
+    const top = detail.scrollTop;
+    const bas = outils.parentElement.getBoundingClientRect().bottom;
+    const i = suite ? -1 : [...box.children].findIndex(e => e.getBoundingClientRect().bottom > bas);
+    const y = i < 0 ? 0 : Math.max(box.children[i].getBoundingClientRect().top, bas);
+    if (suite) box.querySelectorAll(':scope > :not(.fiche)').forEach(e => e.remove());
+    else {
+      eye.disconnect();
+      box.replaceChildren();
+    }
+    box.append(...st.liste.slice(box.children.length).map(one), ...[
+      st.erreur && h('div', {class: 'note erreur'}, st.erreur),
+      st.encours ? h('p', {class: 'muted'}, 'Loading files…') : reste() && bouton(`Load more (${st.liste.length} of ${pr.changedFiles})`, more, {disabled: false}),
+    ].filter(Boolean));
+    if (i >= 0) detail.scrollTop += box.children[i].getBoundingClientRect().top - y;
+    else if (!suite) detail.scrollTop = top;
     compter();
   };
   st.draw = draw;
