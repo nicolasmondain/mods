@@ -88,3 +88,37 @@ test('choices add up, and a squad stands for its members', () => {
   assert.deepEqual([...R.auteurs(['acme/squad-data', 'dependabot'], GENS)], ['ana', 'bo', 'dependabot']);
   assert.deepEqual([...R.auteurs(['acme/gone'], GENS)], []);
 });
+
+const DEUX = ['@@ -1,3 +1,4 @@', ' a', '-b', '+B', '+c', ' d', '@@ -20,2 +21,2 @@ function x() {', ' e', '-f', '+F'].join('\n');
+
+test('counts the lines a diff hides, before and between its pieces', () => {
+  const bars = patch => R.lignes(patch).filter(l => l.t === '@').map(l => l.cachees);
+  assert.deepEqual(bars(DEUX), [0, 16]);
+  assert.deepEqual(bars('@@ -10,2 +12,2 @@\n a\n b'), [11]);
+  assert.deepEqual(bars('@@ -1,2 +0,0 @@\n-a\n-b'), [0]);
+});
+
+test('the end of a piece of diff says how many lines are above it', () => {
+  const rows = R.lignes(DEUX);
+  assert.deepEqual(R.derniers(rows, 2).map(l => [l.t, l.cachees ?? l.s]), [['@', 21], ['-', 'f'], ['+', 'F']]);
+  assert.deepEqual(R.derniers(rows, 4), rows.slice(-4)); // it starts with its own bar
+  assert.deepEqual(R.derniers(rows, 99), rows);
+});
+
+test('side by side, the removed lines face the added ones', () => {
+  const seen = R.paires(R.lignes(DEUX)).map(([before, after]) => [before?.s ?? null, after?.s ?? null]);
+  assert.deepEqual(seen.slice(1, 5), [['a', 'a'], ['b', 'B'], [null, 'c'], ['d', 'd']]);
+  assert.deepEqual(seen.at(-1), ['f', 'F']);
+});
+
+test('sums up the checks, with the time each one took', () => {
+  const at = s => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString();
+  const checks = [
+    {conclusion: 'SUCCESS', startedAt: at(0), completedAt: at(7)}, {state: 'SUCCESS'}, {conclusion: 'TIMED_OUT', startedAt: at(0), completedAt: at(350)},
+    {conclusion: null, status: 'IN_PROGRESS', startedAt: at(0)}, {conclusion: 'SKIPPED'}, {state: 'PENDING'},
+  ];
+  assert.deepEqual(checks.map(c => R.resultat(c)), ['pass', 'pass', 'fail', 'pending', 'skipping', 'pending']);
+  assert.equal(R.resume(checks), '1 failing · 2 pending · 2 passing');
+  assert.equal(R.resume([]), '');
+  assert.deepEqual(checks.map(c => R.duree(c, Date.parse(at(30)))), ['7s', '', '6m', '30s', '', '']);
+});
