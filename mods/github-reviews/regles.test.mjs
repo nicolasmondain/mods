@@ -80,7 +80,7 @@ test('suggests squads then people, the ones with PRs first, by name or login', (
   assert.deepEqual(ids('diaz'), ['ana']);
   assert.deepEqual(ids('CY'), ['cy']);
   assert.deepEqual(ids('', ['bo', 'acme/devs']), ['acme/squad-data', 'dependabot', 'ana', 'cy']);
-  assert.deepEqual(R.suggestions(GENS, PRS, [], 'squad'), [{id: 'acme/squad-data', nom: 'Squad data', detail: 'acme/squad-data', prs: 2}]);
+  assert.deepEqual(R.suggestions(GENS, PRS, [], 'squad'), [{id: 'acme/squad-data', nom: 'Squad data', prs: 2}]);
 });
 
 test('choices add up, and a squad stands for its members', () => {

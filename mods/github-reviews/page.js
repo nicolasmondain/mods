@@ -217,7 +217,7 @@ function champGens() {
   const option = x => {
     const n = list.indexOf(x);
     return h('div', {role: 'option', id: `gens-${n}`, onclick: () => choisir(x.id), onmousemove: () => n !== at && marquer(n)},
-      h('b', null, x.nom), h('span', {class: 'muted grow'}, x.detail !== x.nom && x.detail), x.prs > 0 && h('span', {class: 'muted'}, s(x.prs, 'PR')));
+      h('b', null, x.nom), h('span', {class: 'muted grow'}, x.id !== x.nom && x.id), x.prs > 0 && h('span', {class: 'muted'}, s(x.prs, 'PR')));
   };
   /** Opens the suggestions, or redraws them. `garde`: the one to leave highlighted if it is still there. */
   const montrer = garde => {
