@@ -564,13 +564,13 @@ async function agir(method, payload, done) {
   let r = null;
   try {
     r = await rpc(method, {...cible(), ...payload});
-    if (S.cle === key) S.d.review = r.review;
+    if (S.cle === key && S.d) S.d.review = r.review;
     dire(done);
   } catch (e) {
     dire(e.message, true);
   }
   S.occupe = false;
-  if (S.cle === key && S.d) dessiner();
+  if (S.d) dessiner(); // another PR may be open by now, drawn while everything was disabled
   return r;
 }
 
