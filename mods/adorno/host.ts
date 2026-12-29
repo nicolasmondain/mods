@@ -312,11 +312,12 @@ export default {
       return {ok: true};
     });
     ctx.rpc.handle('lire', async (p: any) => {
-      const path = String(p?.path ?? '');
       const failed = (status: number, error: string) => ({status, type: 'application/json', body: JSON.stringify({error})});
-      if (!/^\/api\/(runs|memory|usage|skills)([/?]|$)/.test(path) || path.split('?')[0]!.includes('..')) return failed(403, 'refused');
       try {
-        return await within(25_000, read(path));
+        // Checked as the server will get it: the URL parser resolves "..", however it is written.
+        const {origin, pathname, search} = new URL(String(p?.path ?? ''), 'http://adorno');
+        if (origin !== 'http://adorno' || !/^\/api\/(runs|memory|usage|skills)(\/|$)/.test(pathname)) return failed(403, 'refused');
+        return await within(25_000, read(pathname + search));
       } catch (e: any) {
         return failed(503, e.message);
       }
