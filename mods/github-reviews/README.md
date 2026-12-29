@@ -2,7 +2,7 @@
 
 A page in the left rail of n8n Werk for the pull request reviews you give: read the PR, understand it, check your comments, then send the review.
 
-The interface is in French. The list shows open, non-draft PRs created in the last month where your review is requested or already drafted. Reviews you have sent disappear from it.
+The list shows open, non-draft PRs created in the last month where your review is requested or already drafted. Reviews you have sent disappear from it.
 
 ## Before you start
 
@@ -14,22 +14,22 @@ There is no token to enter. To install the mod, follow the [steps in the main RE
 
 ## Use it
 
-Open **GitHub : reviews (données)** in the left rail and pick a PR.
+Open **GitHub: reviews (given)** in the left rail and pick a PR.
 
-- **En cours**: you have a pending review on GitHub that is not sent yet.
-- **Demandées**: your review is requested and there is no pending review.
+- **In progress**: you have a pending review on GitHub that is not sent yet.
+- **Requested**: your review is requested and there is no pending review.
 
 Each PR has three tabs:
 
 - **PR**: the description, conversation, commits, checks and changed files.
 - **Analysis**: what changes for the product, and how the code does it. It runs when you ask for it.
-- **Comments**: each comment with its code, to edit, approve or delete, then the final text and the decision (comment, request changes or approve).
+- **Comments**: each comment with its code, to edit, mark as ready or delete, then the final text and the decision (comment, request changes or approve).
 
 ## Review rules
 
 - Comments follow [Conventional Comments](https://conventionalcomments.org), such as `issue (blocking): …`.
 - Only blocking comments are posted on the code. The others become a short list in the final text.
-- Every comment must be approved before the review can be sent.
+- Every comment must be marked as ready before the review can be sent.
 - You cannot approve a PR while a blocking comment remains.
 - Sending stops if the PR or your review changed since you opened it.
 
