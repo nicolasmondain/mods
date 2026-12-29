@@ -89,7 +89,7 @@ test('a review is ready to send when it waits on GitHub or when the bot prepared
 
 /** What GitHub answers when I review #2 with this decision. */
 const envoi = decision => [
-  {si: ['addPullRequestReview(', `"e":"${decision}"`], data: {addPullRequestReview: {clientMutationId: null}}},
+  {si: ['addPullRequestReview(', `"e":"${decision}"`, '"b":"Fine."'], data: {addPullRequestReview: {clientMutationId: null}}},
   {si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(2), id: 'PR_2', state: 'OPEN'}}}},
 ];
 const RECHERCHE = {si: ['search('], data: {req: {nodes: [pr(2), pr(3)]}, mine: {nodes: []}}};
@@ -109,7 +109,7 @@ for (const decision of ['COMMENT', 'REQUEST_CHANGES', 'APPROVE'])
 test('a review that waits on GitHub is sent, not written a second time', async () => {
   const attente = {id: 'R_2', state: 'PENDING', submittedAt: null, url: '', body: '', comments: {nodes: []}};
   github(
-    {si: ['submitPullRequestReview(', '"id":"R_2"', '"e":"APPROVE"'], data: {submitPullRequestReview: {clientMutationId: null}}},
+    {si: ['submitPullRequestReview(', '"id":"R_2"', '"e":"APPROVE"', '"b":"Fine."'], data: {submitPullRequestReview: {clientMutationId: null}}},
     {si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(2, [attente]), id: 'PR_2', state: 'OPEN'}}}},
   );
   const {envoyee, erreur} = await envoyer(demarrer(), 'APPROVE');
@@ -319,6 +319,10 @@ test('when GitHub gives no organization, the filter says why and the list still 
   const lu = await app.rpc.gens({cache: true});
   assert.deepEqual([lu.personnes, lu.equipes, lu.erreurs, lu.lecture], [[], [], ['Resource protected by organization SAML enforcement.'], false]);
   assert.equal((await app.rpc.liste({})).prs.length, 1);
+});
+
+test('the frames of the page get an address without its query, which holds the key of the page', () => {
+  assert.match(readFileSync(new URL('./page.html', import.meta.url), 'utf8'), /<base href="\.\/">/);
 });
 
 test('the view comes back as it was left, with the chosen squads and people', async () => {
