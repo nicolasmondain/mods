@@ -5,10 +5,10 @@ const $ = id => document.getElementById(id);
 const STATUTS = {encours: 'Draft to send', demandee: 'To review'};
 const FILTRES = {tout: 'All', ...STATUTS};
 const GROUPES = {statut: 'By status', depot: 'By repo'};
-const DECISIONS = {COMMENT: 'Comment', REQUEST_CHANGES: 'Request changes', APPROVE: 'Approve'};
+const DECISIONS = {COMMENT: 'Comment', APPROVE: 'Approve', REQUEST_CHANGES: 'Request changes'};
 const ETATS = {APPROVED: ['Approved', 'good'], CHANGES_REQUESTED: ['Changes requested', 'bad'], COMMENTED: ['Commented', ''], DISMISSED: ['Dismissed', ''], PENDING: ['Pending', 'warn']};
 
-const S = {prs: [], groupe: 'statut', filtre: 'tout', replies: new Set(), choix: [], gens: {personnes: [], equipes: [], erreurs: [], lecture: true}, cherche: '', chargement: false, erreur: '', cle: null, d: null, onglet: 'commentaires', vue: 'conversation', fichiers: null, deux: false, occupe: false};
+const S = {prs: [], groupe: 'statut', filtre: 'tout', replies: new Set(), choix: [], gens: {personnes: [], equipes: [], erreurs: [], lecture: true}, cherche: '', chargement: false, erreur: '', cle: null, d: null, onglet: 'commentaires', vue: 'conversation', fichiers: null, deux: false, fenetre: false, retour: '', edition: new Set(), occupe: false};
 
 // --- Small helpers ---------------------------------------------------------------------------------------------------
 
@@ -31,7 +31,7 @@ function icone(name, size = 14, cls = '') {
   el.innerHTML = Object.hasOwn(LUCIDE, name) ? `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${LUCIDE[name]}</svg>` : mod.icon(name, {size});
   return el;
 }
-const lienIcone = url => /^https:\/\//.test(url ?? '') && h('a', {class: 'icone', href: url, title: 'Open on GitHub', 'aria-label': 'Open on GitHub'}, h('werk-icon', {name: 'external-link', size: '14'}));
+const lienIcone = (url, nom = 'Open on GitHub') => /^https:\/\//.test(url ?? '') && h('a', {class: 'icone', href: url, title: nom, 'aria-label': nom}, h('werk-icon', {name: 'external-link', size: '14'}));
 const badge = (text, tone) => h('span', {class: `werk-badge${tone ? ` werk-badge-${tone}` : ''}`}, text);
 const bouton = (text, onclick, {style = '', ...props} = {}) => h('button', {type: 'button', class: `werk-btn ${style}`, onclick, disabled: S.occupe, ...props}, text);
 const s = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -44,28 +44,40 @@ const quand = iso => {
   return new Date(iso).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'});
 };
 
-/** A button that asks for a second click. */
-function confirmer(text, sure, action, props) {
+/** A button that asks for a second click. `text`: its text, or its icon. */
+function confirmer(text, sure, action, props = {}) {
   let armed = 0;
+  const armer = on => {
+    b.classList.toggle('arme', on);
+    b.replaceChildren(on ? sure : text);
+    if (props['aria-label']) b.setAttribute('aria-label', on ? sure : props['aria-label']);
+  };
   const b = bouton(text, () => {
     if (armed) {
       clearTimeout(armed);
       return action();
     }
-    b.textContent = sure;
+    armer(true);
     armed = setTimeout(() => {
       armed = 0;
-      b.textContent = text;
+      armer(false);
     }, 4000);
   }, props);
   return b;
+}
+
+/** Gives the focus to the element with this `data-cle`. False if there is none, or if it is disabled. */
+function viser(box, key) {
+  const el = key ? [...box.querySelectorAll('[data-cle]')].find(e => e.dataset.cle === key) : null;
+  el?.focus({preventScroll: true});
+  return !!el && el === document.activeElement;
 }
 
 /** Redraws a box, and gives the focus back to the element with the same `data-cle`. */
 function redessiner(box, ...kids) {
   const key = box.contains(document.activeElement) && document.activeElement.dataset.cle;
   box.replaceChildren(...kids);
-  if (key) [...box.querySelectorAll('[data-cle]')].find(e => e.dataset.cle === key)?.focus({preventScroll: true});
+  viser(box, key);
 }
 
 let fade;
@@ -400,6 +412,8 @@ async function ouvrir(p) {
   S.d = null;
   S.fichiers = null;
   S.vue = 'conversation';
+  S.fenetre = false;
+  S.edition.clear();
   dessinerPrs();
   $('detail').replaceChildren(h('div', {class: 'corps'}, h('p', {class: 'muted'}, `Loading ${key}…`)));
   try {
@@ -409,6 +423,7 @@ async function ouvrir(p) {
     if (!r.review.pending && !r.review.brouillons.length && !r.review.envoyees.length && !r.review.final && S.onglet === 'commentaires') S.onglet = 'pr';
     dessiner();
     $('detail').scrollTop = 0;
+    if (document.activeElement === document.body) $('detail').querySelector('h2').focus(); // what had the focus is gone
   } catch (e) {
     if (S.cle === key) $('detail').replaceChildren(h('div', {class: 'corps'}, h('div', {class: 'note erreur'}, e.message), h('p', {style: 'margin-top:12px'}, bouton('Retry', () => ouvrir(p), {disabled: false}))));
   }
@@ -433,36 +448,48 @@ function bande(pr) {
     cellule('Threads', s(ouverts, 'open thread'), icone('message-square', 11, 'doux'), h('code', null, String(ouverts))));
 }
 
-function dessiner() {
+/** Shows a tab. The tabs stay where they are on screen. */
+function aller(k) {
+  const box = $('detail');
+  const y = box.scrollTop;
+  S.onglet = k;
+  dessiner();
+  box.scrollTop = Math.min(y, box.querySelector('.entete').offsetHeight);
+}
+
+/** The tabs, then the button of the "Review changes" window: both stay on screen, wherever the reader is. */
+function barreOnglets() {
   const {pr, review} = S.d;
   const tabs = {pr: ['PR'], analyse: ['Analysis'], commentaires: ['Comments', review.comments.length + review.brouillons.length]};
-  const [glyph, etat, ton] = ETAT[pr.isDraft ? 'DRAFT' : pr.state];
-  const box = $('detail');
-  const top = box.scrollTop;
-  const aller = k => {
-    const y = box.scrollTop;
-    S.onglet = k;
-    dessiner();
-    box.scrollTop = Math.min(y, box.querySelector('.entete').offsetHeight); // the tabs stay where they are
-  };
   const fleches = e => {
     const step = {ArrowRight: 1, ArrowLeft: -1}[e.key];
     if (!step) return;
     const keys = Object.keys(tabs);
     aller(keys[(keys.indexOf(S.onglet) + step + keys.length) % keys.length]);
-    box.querySelector('.onglet[aria-selected=true]').focus();
+    document.querySelector('.onglet[aria-selected=true]').focus();
   };
+  return h('div', {class: 'onglets'},
+    h('div', {role: 'tablist', 'aria-label': 'Pull request', onkeydown: fleches}, Object.entries(tabs).map(([k, [name, n]]) => h('button', {type: 'button', class: 'onglet', role: 'tab', id: `onglet-${k}`, 'data-onglet': k, 'data-cle': `onglet-${k}`, tabindex: S.onglet === k ? '0' : '-1', 'aria-selected': String(S.onglet === k), onclick: () => aller(k)}, name, compte(n)))),
+    pr.state === 'OPEN' && h('div', {class: 'revue', onkeydown: touchesRevue, onfocusout: quitterRevue}, revue()));
+}
+
+/** Draws the PR. `garde`: its body stays as it is, and so does the place of the reader. */
+function dessiner(garde = false) {
+  const {pr} = S.d;
+  const [glyph, etat, ton] = ETAT[pr.isDraft ? 'DRAFT' : pr.state];
+  const box = $('detail');
+  const top = box.scrollTop;
+  const corps = (garde && box.querySelector('.corps')) || h('div', {class: 'corps', role: 'tabpanel', 'aria-labelledby': `onglet-${S.onglet}`, 'data-fige': S.occupe}, {pr: vuePr, analyse: vueAnalyse, commentaires: vueCommentaires}[S.onglet]());
   redessiner(box,
     h('div', {class: 'entete'},
       h('div', {class: 'row'}, h('span', {class: `etat ${ton}`}, icone(glyph, 11), etat), h('span', {class: 'grow'}),
         h('a', {class: 'action', href: pr.url, 'data-cle': 'github'}, 'GitHub', icone('external-link', 11)),
         h('button', {type: 'button', class: 'action', title: 'Reload', 'aria-label': 'Reload', 'data-cle': 'recharger', disabled: S.occupe, onclick: () => ouvrir(cible())}, icone('refresh-cw', 12))),
-      h('h2', null, pr.title),
+      h('h2', {tabindex: '-1'}, pr.title),
       h('p', {class: 'ref'}, h('code', null, `#${pr.number}`), h('code', null, pr.headRefName), 'into', h('code', null, pr.baseRefName), `· ${pr.repo} · ${pr.author?.login ?? 'ghost'}`),
       bande(pr),
       pr.mergeable === 'CONFLICTING' && h('div', {class: 'note erreur row'}, icone('alert-circle', 14), h('span', {class: 'grow'}, `This branch has conflicts with ${pr.baseRefName}. Resolve them before merging.`))),
-    h('div', {class: 'onglets', role: 'tablist', 'aria-label': 'Pull request', onkeydown: fleches}, Object.entries(tabs).map(([k, [name, n]]) => h('button', {type: 'button', class: 'onglet', role: 'tab', id: `onglet-${k}`, 'data-onglet': k, 'data-cle': `onglet-${k}`, tabindex: S.onglet === k ? '0' : '-1', 'aria-selected': String(S.onglet === k), onclick: () => aller(k)}, name, compte(n)))),
-    h('div', {class: 'corps', role: 'tabpanel', 'aria-labelledby': `onglet-${S.onglet}`}, {pr: vuePr, analyse: vueAnalyse, commentaires: vueCommentaires}[S.onglet]()));
+    barreOnglets(), corps);
   box.scrollTop = top;
 }
 
@@ -585,7 +612,7 @@ function fichiers(pr, outils) {
       const next = one(f);
       card.replaceWith(next);
       if (pli && colle) next.scrollIntoView({block: 'start'}); // the folded file stays where its header was
-      [...next.querySelectorAll('[data-cle]')].find(e => e.dataset.cle === cle).focus({preventScroll: true});
+      viser(next, cle);
       compter();
     };
     const marquer = async e => {
@@ -602,7 +629,7 @@ function fichiers(pr, outils) {
       f.status === 'added' && h('span', {class: 'pastille plus'}, 'New'), f.status === 'removed' && h('span', {class: 'pastille moins'}, 'Deleted'),
       fils.length > 0 && h('span', {class: 'pastille'}, s(fils.length, 'thread')), h('span', {class: 'grow'}), bilan(f),
       h('label', {class: `coche${vu(f) ? ' oui' : ''}`}, h('input', {type: 'checkbox', class: 'lu', checked: vu(f), 'aria-label': `Viewed: ${f.path}`, 'data-cle': `vu:${f.path}`, onchange: marquer}), icone(vu(f) ? 'circle-check' : 'circle', 15), 'Viewed'),
-      lienIcone(f.lien))), slot);
+      lienIcone(f.lien, `Open ${f.path} on GitHub`))), slot);
     if (!ferme) eye.observe(slot);
     return card;
   };
@@ -642,7 +669,7 @@ async function analyser(lancer) {
     const r = await rpc('analyse', {...cible(), lancer, head: S.d.pr.headRefOid});
     if (S.cle !== key || !S.d) return;
     S.d.analyse = r.analyse;
-    if (S.onglet === 'analyse') dessiner();
+    if (S.onglet === 'analyse') redessiner(document.querySelector('.corps'), vueAnalyse());
   } catch (e) {
     dire(e.message, true);
   }
@@ -684,22 +711,36 @@ async function sauver() {
   await rpc('brouillon', {...cible(), edits: review.edits, final: review.final === review.origine ? null : review.final, decision: review.decision}).catch(e => dire(`Draft not saved: ${e.message}`, true));
 }
 
+/** Runs an action on my review, then shows what it became. It stays on the PR of the click, even if another one opens meanwhile. */
 async function agir(method, payload, done) {
   if (S.occupe) return null;
-  await sauver();
   const key = S.cle;
+  const ou = cible();
+  const place = document.activeElement?.dataset.cle;
+  // Only the Comments tab shows my review. The other tabs stay as they are, unless they were drawn during an action.
+  const garde = () => S.onglet !== 'commentaires' && !document.querySelector('.corps')?.hasAttribute('data-fige');
   S.occupe = true;
-  dessiner();
+  S.d.refus = '';
+  await sauver();
+  if (S.d) dessiner(garde());
   let r = null;
   try {
-    r = await rpc(method, {...cible(), ...payload});
-    if (S.cle === key && S.d) S.d.review = r.review;
+    r = await rpc(method, {...ou, ...payload});
+    if (S.cle === key && S.d) {
+      S.d.review = r.review;
+      if (r.envoyee) S.fenetre = false;
+    }
     dire(done);
   } catch (e) {
-    dire(e.message, true);
+    if (S.fenetre && S.cle === key && S.d) S.d.refus = e.message; // the window shows it
+    else dire(e.message, true);
   }
   S.occupe = false;
-  if (S.d) dessiner(); // another PR may be open by now, drawn while everything was disabled
+  if (S.d) {
+    dessiner(garde());
+    const id = payload.id ?? `b${payload.brouillon}`;
+    for (const k of [place, `modifier:${id}`, `onglet-${S.onglet}`]) if (document.activeElement !== document.body || viser($('detail'), k)) break;
+  }
   return r;
 }
 
@@ -709,60 +750,119 @@ function etiquette(body) {
   return badge(`${l.label} (${l.blocking ? 'blocking' : 'non-blocking'})`, l.blocking ? 'bad' : 'warn');
 }
 
-/** genre: `attente` (in my pending review), `brouillon` (prepared by adorno, not on GitHub), `envoye` (already sent). */
-function carteCommentaire(c, genre) {
+/** The number of a comment: the same on its card and in the "Review changes" window. */
+const epingle = n => h('span', {class: 'epingle'}, String(n));
+const repere = text => h('span', {class: 'repere'}, text);
+const alerte = (text, ...actions) => h('div', {class: 'note alerte'}, icone('alert-triangle', 14), h('div', {class: 'grow'}, text), actions);
+const TOUCHE = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl ';
+const BLOQUANTS = ['issue', 'todo', 'question', 'suggestion', 'chore'];
+
+/** One of my comments, under its code. `genre`: `attente` (in my pending review), `brouillon` (prepared by adorno, not on GitHub) or `envoye` (already sent). `n`: its number. */
+function carteCommentaire(c, genre, n) {
   const {review} = S.d;
   const id = genre === 'brouillon' ? `b${c.idx}` : c.id;
-  const text = () => review.edits[id] ?? c.body;
-  const tag = h('span', null, etiquette(text()));
-  const state = h('span', {class: 'muted'});
-  const actions = h('div', {class: 'row'});
-  const alert = h('div');
-  const area = h('textarea', {class: 'werk-textarea', 'aria-label': `Comment on ${c.path}`, disabled: S.occupe, oninput: e => {
-    if (e.target.value === c.body) delete review.edits[id];
-    else review.edits[id] = e.target.value;
+  const ou = `${c.path.split('/').pop()}${c.line ? `, line ${c.line}` : ''}`;
+  const card = h('article', {class: 'carte', 'data-genre': genre, 'data-id': id});
+
+  const poser = body => {
+    if (body === c.body) delete review.edits[id];
+    else review.edits[id] = body;
     plusTard();
-    refresh();
-  }});
-  area.value = text();
-  const rendre = () => {
-    const l = R.lire(area.value);
-    area.value = R.etiqueter(area.value, ['issue', 'todo', 'question', 'suggestion', 'chore'].includes(l.label) ? l.label : 'issue');
-    area.dispatchEvent(new Event('input'));
-    area.focus();
   };
-  function refresh() {
-    const dirty = area.value !== c.body;
-    const l = R.lire(area.value);
-    const ok = c.reponse || l.blocking;
-    tag.replaceChildren(c.reponse ? badge('Reply') : etiquette(area.value));
-    state.textContent = dirty ? 'Edited, not on GitHub yet' : '';
-    alert.replaceChildren(...(ok || genre === 'envoye' ? [] : [h('div', {class: 'note alerte row'}, h('span', {class: 'grow'}, 'Non-blocking comments go in the final text, cut to their first sentence.'),
+  const modifier = body => {
+    S.edition.add(id);
+    if (body !== undefined) poser(body);
+    montrer();
+    viser(card, `texte:${id}`);
+  };
+  const annuler = () => {
+    S.edition.delete(id);
+    poser(c.body);
+    montrer();
+    viser(card, `modifier:${id}`);
+  };
+  const enregistrer = (body, valider) => {
+    S.edition.delete(id);
+    void agir('commentaire', {id: c.id, base: c.body, body, valider}, valider ? 'Marked as ready. It will go out with the review.' : genre === 'envoye' ? 'Comment updated on GitHub.' : 'Updated in your pending review.');
+  };
+  const ajouter = body => {
+    S.edition.delete(id);
+    void agir('ajouter', {brouillon: c.idx, body}, 'Added to your pending review.');
+  };
+  const supprimer = () => (genre === 'brouillon' ? agir('supprimer', {brouillon: c.idx}, 'Draft deleted.') : agir('supprimer', {id: c.id, base: c.body}, genre === 'envoye' ? 'Comment deleted from GitHub.' : 'Comment deleted.'));
+
+  /** A comment that does not block moves to the final text, or becomes blocking. */
+  const nonBloquant = (body, dirty) => {
+    const {label} = R.lire(body);
+    return alerte('Non-blocking comments go in the final text, cut to their first sentence.',
       bouton('Move to the final text', () => versTexte(genre === 'brouillon' ? {brouillons: [c.idx]} : {ids: [c.id]}), {style: 'werk-btn-sm', disabled: S.occupe || dirty, title: dirty ? 'Update or undo your edit first' : null}),
-      bouton('Make blocking', rendre, {style: 'werk-btn-sm'}))]));
-    const off = S.occupe || !area.value.trim();
-    if (genre === 'attente')
-      actions.replaceChildren(
-        c.valide && !dirty ? badge('Ready, goes out with the review', 'good') : bouton(dirty ? 'Update and mark as ready' : 'Mark as ready', () => agir('commentaire', {id: c.id, base: c.body, body: area.value, valider: true}, 'Marked as ready. It will go out with the review.'), {style: 'werk-btn-primary', disabled: off || !ok, 'data-action': 'valider'}),
-        bouton('Update', () => agir('commentaire', {id: c.id, base: c.body, body: area.value}, 'Updated in your pending review.'), {disabled: off || !dirty}),
-        confirmer('Delete', 'Confirm deletion', () => agir('supprimer', {id: c.id, base: c.body}, 'Comment deleted.'), {style: 'werk-btn-danger'}), state);
-    else if (genre === 'brouillon')
-      actions.replaceChildren(
-        bouton('Add to the review', () => agir('ajouter', {brouillon: c.idx, body: area.value}, 'Added to your pending review.'), {style: 'werk-btn-primary', disabled: off || !ok}),
-        confirmer('Delete', 'Confirm deletion', () => agir('supprimer', {brouillon: c.idx}, 'Draft deleted.'), {style: 'werk-btn-danger'}), state);
-    else
-      actions.replaceChildren(
-        bouton('Update', () => agir('commentaire', {id: c.id, base: c.body, body: area.value}, 'Comment updated on GitHub.'), {disabled: off || !dirty}),
-        confirmer('Delete', 'Delete for everyone', () => agir('supprimer', {id: c.id, base: c.body}, 'Comment deleted from GitHub.'), {style: 'werk-btn-danger'}), state);
-  }
-  refresh();
-  return h('article', {class: 'carte', 'data-genre': genre},
-    h('header', null, tag, lien(c.fichier, `${c.path}${c.line ? `:${c.line}` : ''}`), c.outdated && badge('Outdated'), h('span', {class: 'grow'}), c.url && lien(c.url, 'View the comment')),
+      bouton('Make blocking', () => modifier(R.etiqueter(body, BLOQUANTS.includes(label) ? label : 'issue')), {style: 'werk-btn-sm'}));
+  };
+
+  const lecture = () => {
+    const ok = c.reponse || R.lire(c.body).blocking;
+    const [mot, ton] = genre === 'envoye' ? ['Sent', ''] : genre === 'brouillon' ? ['Draft, not on GitHub yet', 'attention'] : c.valide ? ['Ready, goes out with the review', 'bon'] : ['Pending', 'attention'];
+    const props = {style: 'werk-btn-primary werk-btn-sm', 'data-cle': `action:${id}`};
+    const action = genre === 'brouillon' ? bouton('Add to the review', () => ajouter(c.body), props) : genre === 'attente' && !c.valide && bouton('Mark as ready', () => enregistrer(c.body, true), {...props, 'data-action': 'valider'});
+    return [
+      h('div', {class: 'propos'}, n && epingle(n),
+        h('div', {class: 'grow'}, h('p', {class: 'texte'}, simple(R.lire(c.body).texte)),
+          h('div', {class: 'row'}, c.reponse ? badge('Reply') : etiquette(c.body), c.line && repere(`Line ${c.line}`), h('span', {class: `point ${ton}`}, mot), ok && action)),
+        h('div', {class: 'ronds'},
+          lienIcone(c.url, `Open the comment on ${ou} on GitHub`),
+          bouton(icone('pencil', 12), () => modifier(), {style: 'rond', title: 'Edit comment', 'aria-label': `Edit the comment on ${ou}`, 'data-cle': `modifier:${id}`}),
+          confirmer(icone('x', 14), genre === 'envoye' ? 'Delete for everyone' : 'Confirm deletion', supprimer, {style: 'rond', title: 'Delete comment', 'aria-label': `Delete the comment on ${ou}`, 'data-cle': `supprimer:${id}`}))),
+      !ok && genre !== 'envoye' && nonBloquant(c.body, false),
+    ];
+  };
+
+  const editeur = () => {
+    const tag = h('span');
+    const state = h('span', {class: 'indice'});
+    const alert = h('div');
+    const area = h('textarea', {rows: '2', 'aria-label': `Comment on ${ou}`, 'data-cle': `texte:${id}`, disabled: S.occupe, oninput: () => {
+      poser(area.value);
+      suivre();
+    }, onkeydown: e => {
+      if (e.isComposing) return;
+      if (e.key === 'Escape') annuler();
+      else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) go.click();
+    }});
+    area.value = review.edits[id] ?? c.body;
+    const update = bouton('Update', () => enregistrer(area.value), {style: genre === 'envoye' ? 'werk-btn-primary' : '', 'data-cle': `update:${id}`});
+    const go = genre === 'envoye' ? update : bouton('', () => (genre === 'brouillon' ? ajouter(area.value) : enregistrer(area.value, true)), {style: 'werk-btn-primary', 'data-action': genre === 'attente' ? 'valider' : null, 'data-cle': `action:${id}`});
+    const suivre = () => {
+      const dirty = area.value !== c.body;
+      const ok = c.reponse || R.lire(area.value).blocking;
+      const off = S.occupe || !area.value.trim();
+      tag.replaceChildren(c.reponse ? badge('Reply') : etiquette(area.value));
+      state.textContent = dirty ? 'Edited, not on GitHub yet' : `${TOUCHE}↵ to save · Esc to cancel`;
+      update.disabled = off || !dirty;
+      if (genre === 'envoye') return;
+      go.textContent = genre === 'brouillon' ? 'Add to the review' : dirty ? 'Update and mark as ready' : 'Mark as ready';
+      go.disabled = off || !ok || (!!c.valide && !dirty);
+      alert.replaceChildren(...(ok ? [] : [nonBloquant(area.value, dirty)]));
+    };
+    suivre();
+    return [h('div', {class: 'redaction'}, area, h('div', null, tag, state, h('div', {class: 'boutons'}, bouton('Cancel', annuler, {style: 'werk-btn-ghost'}), genre === 'attente' && update, go))), alert];
+  };
+
+  const montrer = () => card.replaceChildren(...[
+    h('header', null, chemin(c.path), c.outdated && h('span', {class: 'pastille'}, 'Outdated'), h('span', {class: 'grow'}), lienIcone(c.fichier, `Open ${c.path} on GitHub`)),
     c.hunk && diff(c.hunk, {fin: 10, cible: true}),
-    h('div', {class: 'saisie'}, alert, area, actions));
+    h('div', {class: 'dessous'}, S.edition.has(id) || id in review.edits ? editeur() : lecture()),
+  ].filter(Boolean));
+  montrer();
+  return card;
 }
 
 const versTexte = p => agir('versTexte', {...p, final: S.d.review.final}, 'Moved to the final text.');
+
+/** The final text as it will be posted. It is written in the "Review changes" window. */
+const texteFinal = () => h('div', {class: 'final-lu texte'}, S.d.review.final.trim() ? simple(S.d.review.final.trim()) : h('span', {class: 'muted'}, 'No final text yet.'));
+const carteFinale = () => h('section', {class: 'carte'},
+  h('header', null, h('h3', {class: 'section grow'}, 'Final text'), bouton('Edit', () => fenetre(true), {style: 'werk-btn-sm', disabled: false, 'aria-label': 'Edit the final text', 'data-cle': 'texte'})),
+  h('div', {class: 'dessous'}, texteFinal()));
 
 function vueCommentaires() {
   const {review, pr} = S.d;
@@ -774,72 +874,120 @@ function vueCommentaires() {
   const open = pr.state === 'OPEN';
   return h('div', {class: 'lecture'},
     !open && h('div', {class: 'note'}, `This PR is ${pr.state === 'MERGED' ? 'merged' : 'closed'}: a review can no longer be sent from here.`),
-    total > 1 && h('div', {class: 'note alerte row'}, h('span', {class: 'grow'}, `${total} comments are not blocking.`), confirmer('Move all to the final text', `Move the ${total} comments`, () => versTexte({ids: nonIds, brouillons: nonIdx}), {style: 'werk-btn-sm', 'data-action': 'tout-passer'})),
-    review.comments.length > 0 && [h('div', {class: 'row'}, h('h3', {class: 'section grow'}, 'In your pending review'), aValider > 1 && !modifie() && bouton('Mark all as ready', () => agir('toutValider', {}, 'Comments marked as ready.'), {style: 'werk-btn-sm'}), lien(review.pending?.url, 'View on GitHub')), review.comments.map(c => carteCommentaire(c, 'attente'))],
-    review.brouillons.length > 0 && [h('h3', {class: 'section'}, 'Prepared by adorno, not on GitHub yet'), review.brouillons.map(c => carteCommentaire(c, 'brouillon'))],
+    total > 1 && alerte(`${total} comments are not blocking.`, confirmer('Move all to the final text', `Move the ${total} comments`, () => versTexte({ids: nonIds, brouillons: nonIdx}), {style: 'werk-btn-sm', 'data-action': 'tout-passer'})),
+    review.comments.length > 0 && [h('div', {class: 'row'}, h('h3', {class: 'section grow'}, 'In your pending review'), aValider > 1 && !modifie() && bouton('Mark all as ready', () => agir('toutValider', {}, 'Comments marked as ready.'), {style: 'werk-btn-sm'}), lien(review.pending?.url, 'View on GitHub')), review.comments.map((c, i) => carteCommentaire(c, 'attente', i + 1))],
+    review.brouillons.length > 0 && [h('h3', {class: 'section'}, 'Prepared by adorno, not on GitHub yet'), review.brouillons.map((c, i) => carteCommentaire(c, 'brouillon', review.comments.length + i + 1))],
     !review.comments.length && !review.brouillons.length && h('div', {class: 'werk-empty'}, 'No comments to send on this PR.'),
-    open && vueFinale(),
+    open && carteFinale(),
     review.envoyees.length > 0 && [h('h3', {class: 'section', style: 'margin-top:16px'}, 'Already sent'), h('p', {class: 'muted'}, 'If you edit or delete a comment here, the author sees it right away.'),
       review.envoyees.map(v => [h('div', {class: 'row'}, badge(...(ETATS[v.state] ?? [v.state])), h('span', {class: 'muted'}, quand(v.at)), lien(v.url, 'View the review')), v.body && h('div', {class: 'note texte'}, v.body), v.comments.map(c => carteCommentaire(c, 'envoye'))])]);
 }
 
-function vueFinale() {
+// --- The "Review changes" window ------------------------------------------------------------------------------------
+
+/** What stops the review from being sent, the edits that GitHub does not have included. */
+function obstacles() {
   const {review, pr} = S.d;
-  const stop = h('div');
-  const send = bouton('Send the review', apercu, {style: 'werk-btn-primary', 'data-action': 'envoyer'});
-  const save = bouton('Update the text', () => agir('texte', {final: review.final}, review.pending && review.final.trim() ? 'Text updated in your pending review.' : 'Text saved in Werk.'));
+  const list = R.obstacles({comments: review.comments, decision: review.decision, final: review.final, mienne: pr.mienne, etat: pr.state});
+  if (modifie()) list.push('An edited comment is not on GitHub yet.');
+  return list;
+}
+
+/** Opens or closes the window. The page is not drawn again, so the reader keeps their place. `focus`: back to what opened it. */
+function fenetre(ouverte, focus = true) {
+  const box = document.querySelector('.revue');
+  if (ouverte) S.retour = document.activeElement?.dataset.cle;
+  S.fenetre = ouverte;
+  S.d.refus = '';
+  box.replaceChildren(...revue());
+  if (ouverte) $('final').focus();
+  else if (focus && !viser($('detail'), S.retour)) viser(box, 'revue');
+}
+
+/** The button, filled once there is something to send, then the window when it is open. */
+function revue() {
+  const {review} = S.d;
+  const n = review.comments.length;
+  return [
+    bouton(['Review changes', n > 0 && h('span', {class: 'nombre'}, String(n)), icone('chevron-down', 14)], () => fenetre(!S.fenetre), {style: `werk-btn-sm ${n || review.final.trim() ? 'werk-btn-primary' : 'werk-btn-ghost'}`, disabled: false, 'aria-haspopup': 'dialog', 'aria-expanded': String(S.fenetre), 'data-cle': 'revue'}),
+    S.fenetre && panneau(),
+  ].filter(Boolean);
+}
+
+function panneau() {
+  const {review, pr, refus, envoi} = S.d;
+  const n = review.comments.length;
+  const files = new Set(review.comments.map(c => c.path)).size;
+  const stop = h('div', {role: 'status'});
+  const send = bouton([S.occupe && envoi && icone('loader-circle', 13, 'tourne'), 'Post to GitHub', icone('external-link', 12)], () => envoyer(), {style: 'werk-btn-primary', 'data-action': 'envoyer', 'data-cle': 'envoyer'});
+  const save = bouton('Save the text', () => agir('texte', {final: review.final}, review.final.trim() ? 'Text updated in your pending review.' : 'Text saved in Werk.'), {style: 'werk-btn-ghost', title: 'Updates your pending review on GitHub, without sending it', 'data-cle': 'garder'});
+  let dit = '';
   const check = () => {
-    const list = R.obstacles({comments: review.comments, decision: review.decision, final: review.final, mienne: pr.mienne, etat: pr.state});
-    if (modifie()) list.push('An edited comment is not on GitHub yet.');
-    stop.replaceChildren(...(list.length ? [h('div', {class: 'note'}, h('b', null, 'Before sending'), h('ul', {style: 'margin:4px 0 0;padding-left:18px'}, list.map(t => h('li', null, t))))] : []));
+    const list = obstacles();
+    if (dit !== list.join()) stop.replaceChildren(...(list.length ? [alerte(h('ul', null, list.map(t => h('li', null, t))))] : [])); // a screen reader only hears what changed
+    dit = list.join();
     send.disabled = S.occupe || list.length > 0;
     save.disabled = S.occupe || review.final === review.origine;
   };
-  verifier = check;
-  const area = h('textarea', {class: 'werk-textarea', id: 'final', disabled: S.occupe, oninput: e => ((review.final = e.target.value), plusTard(), check())});
+  const area = h('textarea', {id: 'final', rows: '2', 'aria-label': 'Final text', placeholder: `Leave a review summary on PR #${pr.number}…`, 'data-cle': 'final', disabled: S.occupe, oninput: e => {
+    review.final = e.target.value;
+    plusTard();
+    check();
+    document.querySelector('.final-lu')?.replaceWith(texteFinal());
+  }});
   area.value = review.final;
   check();
-  return h('section', {class: 'final'},
-    h('label', {class: 'section', for: 'final'}, 'Final text'), area,
-    review.brouillons.length > 0 && h('p', {class: 'muted'}, 'Drafts you have not added will not go out with the review.'),
-    h('fieldset', {class: 'choix'}, h('legend', {class: 'section', style: 'margin-bottom:8px'}, 'Decision'), Object.entries(DECISIONS).map(([k, n]) => h('label', null, h('input', {type: 'radio', name: 'decision', value: k, checked: review.decision === k, disabled: S.occupe || (pr.mienne && k !== 'COMMENT'), onchange: () => ((review.decision = k), plusTard(), check())}), n))),
-    stop, h('div', {class: 'row'}, send, save));
+  const souci = c => (c.id in review.edits ? 'Edited' : !c.reponse && !R.lire(c.body).blocking ? 'Not blocking' : !c.valide && 'Not ready');
+  const ligne = (c, i) => h('li', null, h('button', {type: 'button', onclick: () => voirCarte(c.id)}, epingle(i + 1),
+    h('span', {class: 'grow'}, h('span', {class: 'extrait'}, simple(R.lire(c.body).texte)),
+      h('span', {class: 'row'}, c.reponse ? badge('Reply') : etiquette(c.body), repere(`${c.path.split('/').pop()}${c.line ? ` · Line ${c.line}` : ''}`), souci(c) && h('span', {class: 'souci'}, souci(c))))));
+  return h('div', {class: 'fenetre', role: 'dialog', 'aria-label': 'Review changes', tabindex: '-1'},
+    h('header', null, h('h2', null, 'Review changes', n > 0 && h('span', null, ` · ${n}`)), files > 0 && h('span', null, s(files, 'file'))),
+    h('div', {class: 'haut'}, h('div', {class: 'verdict', role: 'radiogroup', 'aria-label': 'Decision'}, Object.entries(DECISIONS).map(([k, name]) => h('label', null,
+      h('input', {type: 'radio', name: 'decision', value: k, checked: review.decision === k, disabled: S.occupe || (pr.mienne && k !== 'COMMENT'), 'data-cle': `decision-${k}`, onchange: () => {
+        review.decision = k;
+        plusTard();
+        check();
+      }}), icone('check', 11), name)))),
+    h('div', {class: 'suite'},
+      n > 0 && h('ul', {class: 'partants'}, review.comments.map(ligne)),
+      review.brouillons.length > 0 && h('p', {class: 'muted'}, 'Drafts you have not added will not go out with the review.'),
+      stop,
+      refus && h('div', {class: 'note erreur', role: 'alert'}, refus),
+      h('div', {class: 'redaction'}, area, h('div', null, h('span', {class: 'indice'}, `${TOUCHE}↵`), review.pending && save, bouton('Cancel', () => fenetre(false), {style: 'werk-btn-ghost', disabled: false, 'data-cle': 'fermer'}), send))));
 }
-let verifier = () => {};
-document.addEventListener('input', e => e.target.matches('.carte textarea') && verifier());
 
-function apercu() {
+async function envoyer() {
+  if (S.occupe || obstacles().length) return;
   const {review, pr} = S.d;
-  const back = document.activeElement;
-  const close = () => {
-    veil.remove();
-    back?.focus();
-  };
-  const go = bouton('Send', async () => {
-    close();
-    const r = await agir('envoyer', {final: review.final, decision: review.decision, head: pr.headRefOid, attendu: review.comments.map(c => ({id: c.id, body: c.body}))}, 'Review sent.');
-    if (r?.envoyee) {
-      S.prs = S.prs.filter(p => cle(p) !== cle(pr));
-      dessinerPrs();
-      if (S.cle === cle(pr)) void ouvrir(pr);
-    }
-  }, {style: 'werk-btn-primary'});
-  const veil = h('div', {class: 'werk-modal-backdrop', onclick: e => e.target === veil && close(), onkeydown: e => {
-    if (e.key === 'Escape') close();
-    if (e.key === 'Tab') {
-      const all = [...veil.querySelectorAll('button')];
-      const next = all[(all.indexOf(document.activeElement) + (e.shiftKey ? -1 : 1) + all.length) % all.length];
-      e.preventDefault();
-      next.focus();
-    }
-  }}, h('div', {class: 'werk-modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'titre-envoi', style: 'display:grid;gap:12px'},
-    h('h2', {id: 'titre-envoi', class: 'section'}, `Send the review of #${pr.number}?`),
-    h('p', null, `Decision: ${DECISIONS[review.decision]}. ${review.comments.length ? s(review.comments.length, 'comment') : 'No comments'}. ${pr.author?.login ?? 'The author'} will be notified.`),
-    h('div', {class: 'note texte'}, review.final.trim() || 'No final text.'),
-    h('div', {class: 'row', style: 'justify-content:flex-end'}, bouton('Cancel', close), go)));
-  document.body.append(veil);
-  go.focus();
+  S.d.envoi = true;
+  const r = await agir('envoyer', {final: review.final, decision: review.decision, head: pr.headRefOid, attendu: review.comments.map(c => ({id: c.id, body: c.body}))}, 'Review sent. The PR left the list.');
+  if (S.d) S.d.envoi = false;
+  if (!r?.envoyee) return;
+  S.prs = S.prs.filter(p => cle(p) !== cle(pr));
+  dessinerPrs();
+  if (S.cle === cle(pr)) void ouvrir(pr);
 }
+
+/** Closes the window, and goes to one of its comments in the Comments tab. */
+function voirCarte(id) {
+  fenetre(false, false);
+  if (S.onglet !== 'commentaires') aller('commentaires');
+  [...document.querySelectorAll('.carte')].find(e => e.dataset.id === id)?.scrollIntoView({block: 'start'});
+  if (!viser($('detail'), `modifier:${id}`)) viser($('detail'), `texte:${id}`);
+}
+
+const touchesRevue = e => {
+  if (!S.fenetre || e.isComposing) return;
+  if (e.key === 'Escape') fenetre(false);
+  else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+    e.preventDefault();
+    void envoyer();
+  }
+};
+/** The keyboard goes past the window: it closes, rather than hide what comes next. */
+const quitterRevue = e => S.fenetre && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && fenetre(false, false);
+document.addEventListener('pointerdown', e => S.fenetre && !e.target.closest('.revue') && fenetre(false, false));
 
 // --- Start ------------------------------------------------------------------------------------------------------------------
 
