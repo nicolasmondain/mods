@@ -140,7 +140,7 @@ function carte(p) {
       h('span', {class: 'plus'}, `+${p.additions}`), h('span', {class: 'moins'}, `-${p.deletions}`)));
 }
 
-const garderVue = () => rpc('vue', {filtre: S.filtre, groupe: S.groupe, replies: [...S.replies]}).catch(() => {});
+const garderVue = () => rpc('vue', {filtre: S.filtre, groupe: S.groupe, replies: [...S.replies], choix: S.choix}).catch(() => {});
 
 /** A collapsible group. A search opens every group, without changing the ones the user collapsed. */
 function groupe(name, list) {
@@ -669,5 +669,6 @@ rpc('liste', {cache: true}).then(({prs, vue}) => {
   if (vue.filtre in FILTRES) S.filtre = vue.filtre;
   if (vue.groupe in GROUPES) S.groupe = vue.groupe;
   S.replies = new Set(vue.replies);
+  S.choix = vue.choix ?? [];
   dessinerListe();
 }).catch(() => {}).then(charger);

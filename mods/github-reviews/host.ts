@@ -458,7 +458,7 @@ export default {
         .finally(() => (loading = null)));
     handle('liste', async p => (p?.cache ? {prs: ctx.storage.get('liste')?.prs ?? [], vue: ctx.storage.get('vue') ?? {}} : refresh()));
     handle('vue', p => {
-      ctx.storage.set('vue', {filtre: String(p?.filtre), groupe: String(p?.groupe), replies: (p?.replies ?? []).map(String).slice(0, 100)});
+      ctx.storage.set('vue', {filtre: String(p?.filtre), groupe: String(p?.groupe), replies: (p?.replies ?? []).map(String).slice(0, 100), choix: (p?.choix ?? []).map(String).slice(0, 100)});
       return {};
     });
     let lecture: Promise<void> | null = null;

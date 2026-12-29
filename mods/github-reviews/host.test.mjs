@@ -127,3 +127,10 @@ test('when GitHub gives no organization, the filter says why and the list still 
   assert.deepEqual([lu.personnes, lu.equipes, lu.erreurs, lu.lecture], [[], [], ['Resource protected by organization SAML enforcement.'], false]);
   assert.equal((await app.rpc.liste({})).prs.length, 1);
 });
+
+test('the view comes back as it was left, with the chosen squads and people', async () => {
+  const {rpc} = demarrer();
+  const vue = {filtre: 'encours', groupe: 'depot', replies: ['acme/app'], choix: ['acme/squad-data', 'bo']};
+  await rpc.vue(vue);
+  assert.deepEqual((await rpc.liste({cache: true})).vue, vue);
+});
