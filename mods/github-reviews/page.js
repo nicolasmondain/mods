@@ -155,7 +155,7 @@ new MutationObserver(() => document.querySelectorAll('.schema').forEach(e => e.r
 /** The HTML rendered by GitHub, filtered again: it comes from text written by others, and this page can write to GitHub. */
 function md(html) {
   const doc = new DOMParser().parseFromString(html ?? '', 'text/html');
-  doc.querySelectorAll('script,style,iframe,object,embed,form,link,meta,base,button,template').forEach(e => e.remove());
+  doc.querySelectorAll('script,style,iframe,object,embed,form,link,meta,base,button,template,animate,set').forEach(e => e.remove());
   for (const v of doc.querySelectorAll('video')) {
     const a = doc.createElement('a');
     a.href = v.getAttribute('src') ?? v.querySelector('source')?.getAttribute('src') ?? '';
@@ -165,7 +165,7 @@ function md(html) {
   for (const e of doc.querySelectorAll('section[data-type="mermaid"]')) e.replaceWith(schema(e.querySelector('pre')?.textContent ?? ''));
   const pics = [];
   for (const e of doc.body.querySelectorAll('*')) {
-    for (const a of [...e.attributes]) if (/^on|^style$|^id$|^srcset$|^formaction$/i.test(a.name)) e.removeAttribute(a.name);
+    for (const a of [...e.attributes]) if (/^on|^style$|^id$|^srcset$|^formaction$|^xlink:href$/i.test(a.name)) e.removeAttribute(a.name);
     if (e.tagName === 'A') {
       const url = e.getAttribute('href') ?? '';
       if (url.startsWith('/')) e.setAttribute('href', `https://github.com${url}`);
@@ -174,7 +174,7 @@ function md(html) {
       pics.push([e, e.getAttribute('src') ?? '']);
       e.removeAttribute('src');
     } else if (e.tagName === 'INPUT') e.setAttribute('disabled', '');
-    else e.removeAttribute('src');
+    else for (const name of ['src', 'href']) e.removeAttribute(name); // the link of an SVG or of an image map: its address is not checked above
   }
   const out = h('div', {class: 'md'});
   out.append(...doc.body.childNodes);
