@@ -160,6 +160,18 @@ test('a text prepared with nothing to comment on is the final text', async () =>
   assert.deepEqual([review.pending, review.comments, review.brouillons], [null, [], []]);
 });
 
+test('a draft set aside is no longer ready to send, one moved to the final text still is', async () => {
+  github({si: ['search('], data: {req: {nodes: [pr(7)]}, mine: {nodes: []}}}, {si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(7), id: 'PR_7', state: 'OPEN'}}}});
+  const apres = async (methode, p) => {
+    const {rpc} = demarrer();
+    const {ok, erreur} = await rpc[methode]({repo: 'acme/app', number: 7, ...p});
+    assert.ok(ok, erreur);
+    return (await rpc.liste({})).prs[0].status;
+  };
+  assert.equal(await apres('supprimer', {brouillon: 0}), 'demandee');
+  assert.equal(await apres('versTexte', {brouillons: [0]}), 'encours');
+});
+
 test('the comments already in my pending review on GitHub are not offered again as drafts', async () => {
   const attente = {id: 'R_9', state: 'PENDING', submittedAt: null, url: '', body: 'One point inline.', comments: {nodes: [{...COMMENT, id: 'C_1', originalLine: 1, outdated: false, diffHunk: '', url: '', replyTo: null}]}};
   github({si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(9, [attente]), id: 'PR_9', state: 'OPEN'}}}});
@@ -248,6 +260,22 @@ test('an organization that GitHub hides keeps its last known squads until it ans
   assert.equal((await app.rpc.gens({})).lecture, true); // asked again at the next opening, not a day later
   await app.attendre('gens');
   assert.deepEqual((await lire({login: 'acme'})).erreurs, []);
+});
+
+test('after a Refresh that failed, the next opening asks GitHub again', async () => {
+  const app = demarrer();
+  github(orgs({login: 'acme'}), ...ACME);
+  await app.rpc.gens({});
+  await app.attendre('gens');
+  github({si: ['viewer{organizations'], ...REFUS});
+  await app.rpc.gens({relire: true});
+  await app.attendre('gens');
+  const lu = await app.rpc.gens({cache: true});
+  assert.deepEqual([lu.equipes.length, lu.erreurs], [2, ['Resource protected by organization SAML enforcement.']]);
+  github(orgs({login: 'acme'}), ...ACME);
+  assert.equal((await app.rpc.gens({})).lecture, true);
+  await app.attendre('gens');
+  assert.deepEqual((await app.rpc.gens({cache: true})).erreurs, []);
 });
 
 test('when GitHub gives no organization, the filter says why and the list still works', async () => {
