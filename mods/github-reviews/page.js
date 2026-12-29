@@ -8,7 +8,7 @@ const GROUPES = {statut: 'By status', depot: 'By repo'};
 const DECISIONS = {COMMENT: 'Comment', APPROVE: 'Approve', REQUEST_CHANGES: 'Request changes'};
 const ETATS = {APPROVED: ['Approved', 'good'], CHANGES_REQUESTED: ['Changes requested', 'bad'], COMMENTED: ['Commented', ''], DISMISSED: ['Dismissed', ''], PENDING: ['Pending', 'warn']};
 
-const S = {prs: [], groupe: 'statut', filtre: 'tout', replies: new Set(), choix: [], gens: {personnes: [], equipes: [], erreurs: [], lecture: true}, cherche: '', chargement: false, erreur: '', cle: null, d: null, onglet: 'commentaires', vue: 'conversation', fichiers: null, deux: false, fenetre: false, retour: '', edition: new Set(), occupe: false};
+const S = {prs: [], groupe: 'statut', filtre: 'tout', replies: new Set(), choix: [], gens: {personnes: [], equipes: [], erreurs: [], lecture: true}, cherche: '', chargement: false, erreur: '', cle: null, d: null, onglet: 'commentaires', vue: 'conversation', fichiers: null, deux: false, checksPlies: false, fenetre: false, retour: '', edition: new Set(), occupe: false};
 
 // --- Small helpers ---------------------------------------------------------------------------------------------------
 
@@ -104,7 +104,7 @@ function image(el, url) {
   });
   return el;
 }
-const avatar = who => (who?.avatarUrl ? image(h('img', {class: 'avatar', alt: ''}), who.avatarUrl) : h('span', {class: 'avatar'}));
+const avatar = who => (who?.avatarUrl ? image(h('img', {class: 'avatar', alt: ''}), who.avatarUrl) : h('span', {class: 'avatar', 'aria-hidden': 'true'}, nom(who)[0].toUpperCase()));
 
 /** Draws in a frame that cannot reach this page: a diagram is text written by others, and this page can write to GitHub. */
 function atelier() {
@@ -218,7 +218,7 @@ function carte(p) {
       S.groupe === 'depot' && badge(STATUTS[p.status], p.status === 'encours' ? 'warn' : ''),
       p.comments > 0 && badge(s(p.comments, 'comment')),
       p.analysee && badge(p.analyseAJour ? 'Analyzed' : 'Outdated analysis'),
-      h('span', {class: 'plus'}, `+${p.additions}`), h('span', {class: 'moins'}, `-${p.deletions}`)));
+      h('span', {class: 'plus'}, `+${p.additions}`), h('span', {class: 'moins'}, `−${p.deletions}`)));
 }
 
 const garderVue = () => rpc('vue', {filtre: S.filtre, groupe: S.groupe, replies: [...S.replies], choix: S.choix, deux: S.deux}).catch(() => {});
@@ -230,7 +230,7 @@ function groupe(name, list) {
     if (e.target.open) S.replies.delete(name);
     else S.replies.add(name);
     garderVue();
-  }}, h('summary', {'data-cle': name}, h('werk-icon', {name: 'chevron-right', size: '14'}), h('span', {class: 'grow'}, name), h('span', null, String(list.length))), list.map(carte));
+  }}, h('summary', {class: 'pli', 'data-cle': name}, icone('chevron-right', 12), h('span', null, name), h('span', null, String(list.length))), list.map(carte));
 }
 
 function dessinerPrs() {
@@ -495,16 +495,22 @@ function dessiner(garde = false) {
 
 // --- PR tab, like on GitHub -----------------------------------------------------------------------------------------
 
-const entete = (who, text, url, ...more) => h('header', null, avatar(who), h('b', null, who?.login ?? 'ghost'), h('span', {class: 'muted'}, text), ...more, h('span', {class: 'grow'}), lienIcone(url));
+const nom = who => who?.login ?? 'ghost';
 
+/** A message, as in Werk's PR tab: who wrote it and when, a link to it, then its text. `quoi`: what the link opens. `html` null: no text to show. */
+const bulle = (m, at, html, quoi, ...more) => h('article', {class: 'bulle'},
+  h('header', null, avatar(m.author), h('b', null, nom(m.author)), h('span', null, quand(at)), more, h('span', {class: 'grow'}), lienIcone(m.url, quoi && `Open the ${quoi} of ${nom(m.author)} on GitHub`)),
+  html !== null && md(html));
+
+/** A thread, as in Werk's PR tab. A resolved one starts folded. `extrait`: with the code it is about, when that code is not already above it. */
 function fil(t, extrait = true) {
-  const [first, ...rest] = t.comments.nodes;
-  if (!first) return h('div');
-  const inner = h('div', null,
-    extrait && first.diffHunk && diff(first.diffHunk, {fin: 6}),
-    [first, ...rest].map(c => h('div', {class: 'reponse'}, h('div', {class: 'row', style: 'margin-bottom:6px'}, avatar(c.author), h('b', null, c.author?.login ?? 'ghost'), h('span', {class: 'muted'}, quand(c.createdAt)), c.state === 'PENDING' && badge('Pending', 'warn'), lienIcone(c.url)), md(c.bodyHTML))));
-  const title = [h('span', {class: 'grow'}, `${t.path}${t.line ? `:${t.line}` : ''}`), t.isResolved && badge('Resolved', 'good'), t.isOutdated && badge('Outdated')];
-  return h('details', {class: 'fichier', style: 'margin:0', open: !t.isResolved}, h('summary', null, title), inner);
+  const notes = t.comments.nodes;
+  if (!notes.length) return h('div');
+  return h('details', {class: 'echange', open: !t.isResolved},
+    h('summary', {class: 'pli', 'data-cle': `fil:${notes[0].url}`}, icone('chevron-right', 12), extrait ? chemin(t.path, t.line) : h('b', null, `Line ${t.line}`), h('span', {class: 'grow'}),
+      t.isOutdated && h('span', {class: 'pastille'}, 'Outdated'), t.isResolved && h('span', {class: 'resolu'}, icone('check', 11), 'Resolved')),
+    extrait && notes[0].diffHunk && diff(notes[0].diffHunk, {fin: 6}),
+    notes.map(c => bulle(c, c.createdAt, c.bodyHTML, 'comment', c.state === 'PENDING' && badge('Pending', 'warn'))));
 }
 
 /** The headers of the files stick under the toolbar, which is taller when it wraps. */
@@ -520,32 +526,45 @@ function vuePr() {
     h('span', {class: 'grow'}), outils);
   mesure.disconnect();
   mesure.observe(barre);
-  return h('div', null, barre, {conversation: () => conversation(pr, checks), commits: () => commits(pr), checks: () => controles(checks), fichiers: () => fichiers(pr, outils)}[S.vue]());
+  return h('div', null, barre, {conversation: () => conversation(pr), commits: () => commits(pr), checks: () => controles(checks), fichiers: () => fichiers(pr, outils)}[S.vue]());
 }
 
-function conversation(pr, checks) {
+function conversation(pr) {
   const events = [
-    ...pr.comments.nodes.map(c => [c.createdAt, () => h('article', {class: 'bulle'}, entete(c.author, quand(c.createdAt), c.url), md(c.bodyHTML))]),
-    ...pr.reviews.nodes.filter(r => r.state !== 'PENDING' && (r.bodyHTML || r.state !== 'COMMENTED')).map(r => [r.submittedAt, () => h('article', {class: 'bulle'}, entete(r.author, quand(r.submittedAt), r.url, badge(...ETATS[r.state])), r.bodyHTML && md(r.bodyHTML))]),
+    ...pr.comments.nodes.map(c => [c.createdAt, () => bulle(c, c.createdAt, c.bodyHTML, 'comment')]),
+    ...pr.reviews.nodes.filter(r => r.state !== 'PENDING' && (r.bodyHTML || r.state !== 'COMMENTED')).map(r => [r.submittedAt, () => bulle(r, r.submittedAt, r.bodyHTML || null, 'review', badge(...ETATS[r.state]))]),
     ...pr.reviewThreads.nodes.filter(t => t.comments.nodes.length).map(t => [t.comments.nodes[0].createdAt, () => fil(t)]),
   ].sort((a, b) => (a[0] < b[0] ? -1 : 1));
-  const bad = checks.filter(echec).length;
+  const info = (title, kids, none) => h('section', null, h('h3', null, title), kids.length ? kids : h('span', {class: 'doux'}, none));
+  const merge = {CONFLICTING: ['Conflicts', 'bad'], MERGEABLE: ['No conflicts', 'good']}[pr.mergeable];
   return h('div', {class: 'gh'},
-    h('div', {class: 'fil'}, h('article', {class: 'bulle'}, entete(pr.author, quand(pr.createdAt), pr.url), md(pr.bodyHTML)), events.map(([, make]) => make())),
+    h('div', {class: 'fil'}, bulle(pr, pr.createdAt, pr.bodyHTML), events.map(([, make]) => make())),
     h('div', {class: 'cote'},
-      h('div', null, h('h3', null, 'Reviewers'), pr.latestReviews.nodes.length ? pr.latestReviews.nodes.map(r => h('div', {class: 'row', style: 'margin-bottom:4px'}, r.author?.login ?? 'ghost', badge(...ETATS[r.state]))) : h('span', {class: 'muted'}, 'No reviews submitted')),
-      h('div', null, h('h3', null, 'Checks'), checks.length ? (bad ? badge(s(bad, 'failure'), 'bad') : badge('No failures', 'good')) : h('span', {class: 'muted'}, 'No checks')),
-      h('div', null, h('h3', null, 'Merge'), pr.mergeable === 'CONFLICTING' ? badge('Conflicts', 'bad') : pr.mergeable === 'MERGEABLE' ? badge('No conflicts', 'good') : h('span', {class: 'muted'}, 'Unknown')),
-      h('div', null, h('h3', null, 'Labels'), pr.labels.nodes.length ? h('div', {class: 'row'}, pr.labels.nodes.map(l => badge(l.name))) : h('span', {class: 'muted'}, 'None'))));
+      info('Reviewers', pr.latestReviews.nodes.map(r => h('div', {class: 'row'}, nom(r.author), badge(...ETATS[r.state]))), 'No reviews submitted'),
+      info('Merge', merge ? [badge(...merge)] : [], 'Unknown'),
+      info('Labels', pr.labels.nodes.length ? [h('div', {class: 'row'}, pr.labels.nodes.map(l => badge(l.name)))] : [], 'None')));
 }
 
-const commits = pr => h('div', {class: 'bulle'}, [...pr.commits.nodes].reverse().map(({commit: c}) => h('div', {class: 'ligne'}, h('span', {class: 'grow'}, c.messageHeadline), h('span', {class: 'muted'}, `${c.author?.user?.login ?? c.author?.name ?? ''} · ${quand(c.committedDate)}`), lien(c.url, h('code', null, c.abbreviatedOid)))));
+/** The commits on a line, the latest first, as in Werk's Source Control. */
+const commits = pr => h('ol', {class: 'commits'}, [...pr.commits.nodes].reverse().map(({commit: c}, i) => h('li', null, h('div', {class: 'commit'},
+  h('p', null, c.messageHeadline),
+  h('div', {class: 'meta'}, lien(c.url, c.abbreviatedOid), '·', h('span', {class: 'auteur'}, c.author?.user?.login ?? c.author?.name ?? 'ghost'), '·', h('span', null, quand(c.committedDate)), i === 0 && h('span', {class: 'tete'}, 'HEAD'))))));
 
-const echec = c => ['FAILURE', 'ERROR', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED'].includes(c.conclusion ?? c.state);
+const RESULTATS = {fail: ['circle-x', 'echoue', 'Failed'], pending: ['loader-circle', 'court tourne', 'In progress'], pass: ['circle-check', 'passe', 'Passed'], skipping: ['circle-dashed', 'muted', 'Ignored']};
+
+/** The checks of the latest commit, the failed ones first, under a summary that folds them. */
 function controles(checks) {
   if (!checks.length) return h('div', {class: 'werk-empty'}, 'No checks on the latest commit.');
-  const tone = c => (echec(c) ? ['Failed', 'bad'] : (c.conclusion ?? c.state) === 'SUCCESS' ? ['Passed', 'good'] : ['SKIPPED', 'NEUTRAL', 'CANCELLED'].includes(c.conclusion) ? ['Ignored', ''] : ['In progress', 'warn']);
-  return h('div', {class: 'bulle'}, [...checks].sort((a, b) => echec(b) - echec(a)).map(c => h('div', {class: 'ligne'}, badge(...tone(c)), h('span', {class: 'grow'}, c.name ?? c.context), lien(c.detailsUrl ?? c.targetUrl, 'Details'))));
+  const rate = c => R.resultat(c) === 'fail';
+  const list = h('ul', null, [...checks].sort((a, b) => rate(b) - rate(a)).map(c => {
+    const [glyph, ton, mot] = RESULTATS[R.resultat(c)];
+    const flow = c.checkSuite?.workflowRun?.workflow?.name;
+    const name = `${flow ? `${flow} / ` : ''}${c.name ?? c.context}`;
+    return h('li', null, h('span', {title: mot}, icone(glyph, 14, ton), h('span', {class: 'lu'}, `${mot}: `)), h('span', {class: 'grow', title: name}, name), h('span', {class: 'duree'}, R.duree(c)), lienIcone(c.detailsUrl ?? c.targetUrl, `Details of ${name}`));
+  }));
+  const sum = R.resume(checks);
+  if (!sum) return h('div', {class: 'controles'}, list);
+  return h('details', {class: 'controles', open: !S.checksPlies, ontoggle: e => (S.checksPlies = !e.target.open)}, h('summary', {class: 'pli', 'data-cle': 'checks'}, icone('chevron-right', 12), sum), list);
 }
 
 /** How many files are marked as viewed, as a ring that fills. */
@@ -557,9 +576,9 @@ function anneau(n, total) {
 }
 
 /** The name of a file first, then its folder, which gives way when space runs out. */
-function chemin(path) {
+function chemin(path, line) {
   const i = path.lastIndexOf('/');
-  return h('span', {class: 'chemin', title: path}, h('b', null, path.slice(i + 1)), i > 0 && h('span', null, path.slice(0, i)));
+  return h('span', {class: 'chemin', title: path}, h('b', null, `${path.slice(i + 1)}${line ? `:${line}` : ''}`), i > 0 && h('span', null, path.slice(0, i)));
 }
 
 /** The lines added and removed, with five squares for the mix. */
@@ -675,24 +694,29 @@ async function analyser(lancer) {
   }
 }
 
+/** The analysis, laid out as the steps of Werk's Guide. */
 function vueAnalyse() {
   const {analyse: a, pr} = S.d;
   const c = a.claude;
   const old = c && c.headSha !== pr.headRefOid;
-  const list = (items, tag = 'ul') => h(tag, null, items.map(i => h('li', null, simple(i))));
-  const lance = bouton(a.enCours ? 'Analyzing…' : c ? 'Analyze again' : 'Analyze the code', () => analyser(true), {style: c && !old ? '' : 'werk-btn-primary', disabled: a.enCours, 'data-action': 'analyser'});
+  const but = 'Claude reads the diff and explains what the code does: the product side, then the technical side.';
+  // Never disabled: the keyboard would lose its place while the analysis runs.
+  const lance = bouton([icone(a.enCours ? 'loader-circle' : c ? 'refresh-cw' : 'sparkles', 14, a.enCours ? 'tourne' : ''), a.enCours ? 'Analyzing…' : c ? 'Analyze again' : 'Analyze the code'], () => a.enCours || analyser(true), {style: c && !old ? '' : 'werk-btn-primary', disabled: false, 'aria-disabled': String(!!a.enCours), 'data-action': 'analyser', 'data-cle': 'analyser'});
+  const erreur = a.erreur && h('p', {class: 'moins', role: 'alert'}, a.erreur);
+  if (!c && !a.adorno) return h('div', {class: 'vide'}, icone('sparkles', 20), h('b', null, a.enCours ? 'Claude is reading the diff' : 'No analysis for this PR yet'), h('p', null, but), erreur, lance);
+
+  const liste = items => h('ul', null, items.map(i => h('li', null, simple(i))));
+  const partie = (title, ...kids) => h('section', {class: 'partie'}, h('h3', null, title), kids);
+  const etape = (e, i) => h('li', null, h('span', {'aria-hidden': 'true'}, String(i + 1)), h('div', null, h('h4', null, simple(e.titre)), h('p', null, simple(e.detail)), h('div', {class: 'row'}, e.fichiers.map(f => repere(f)))));
+  const constat = p => h('li', {class: 'bulle'}, h('div', {class: 'row'}, h('b', null, simple(p.title)), badge(p.blocking ? 'Blocking' : 'Non-blocking', p.blocking ? 'bad' : '')), h('p', null, simple(p.detail)), p.file && lien(p.lien, repere(`${p.file}${p.line ? `:${p.line}` : ''}`)));
   return h('div', {class: 'lecture analyse'},
-    h('div', {class: 'row'}, h('p', {class: 'muted grow'}, c ? `Analysis done ${quand(c.at)}${c.coupe ? ', on part of the diff only (PR too large)' : ''}.` : 'Claude reads the diff and explains what the code does: the product side, then the technical side.'), lance),
-    old && h('div', {class: 'note alerte'}, 'The PR has new commits since this analysis.'),
-    a.erreur && h('div', {class: 'note erreur'}, a.erreur),
-    c && h('section', {class: 'bloc'}, h('h3', {class: 'section'}, 'Product view'), h('p', null, simple(c.produit.resume)), c.produit.changements.length > 0 && list(c.produit.changements), h('p', null, h('b', null, 'Impact: '), simple(c.produit.impact))),
-    c && h('section', {class: 'bloc'}, h('h3', {class: 'section'}, 'Technical view'), h('p', null, simple(c.technique.resume)),
-      h('ol', null, c.technique.etapes.map(e => h('li', null, h('b', null, simple(e.titre)), h('div', null, simple(e.detail)), h('div', {class: 'muted'}, e.fichiers.map(f => h('div', null, h('code', null, f))))))),
-      c.technique.attention.length > 0 && [h('h3', {class: 'section', style: 'font-size:13px;margin-top:8px'}, 'Review closely'), list(c.technique.attention)]),
-    a.adorno && h('section', {class: 'bloc'}, h('h3', {class: 'section'}, "Adorno's analysis"), h('p', {class: 'muted'}, `Done ${quand(a.adorno.at)}${a.adorno.aJour ? '' : ', on an older commit'}.`),
+    h('div', {class: 'bandeau'}, h('div', {class: 'grow'}, h('p', null, c ? `Analysis done ${quand(c.at)}${c.coupe ? ', on part of the diff only (PR too large)' : ''}.` : but), old && h('p', {class: 'neuf'}, 'The PR has new commits since this analysis.'), erreur), lance),
+    c && partie('Product view', h('p', null, simple(c.produit.resume)), c.produit.changements.length > 0 && liste(c.produit.changements), h('p', null, h('b', null, 'Impact: '), simple(c.produit.impact))),
+    c && partie('Technical view', h('p', null, simple(c.technique.resume)), h('ol', {class: 'etapes'}, c.technique.etapes.map(etape))),
+    c && c.technique.attention.length > 0 && partie('Review closely', liste(c.technique.attention)),
+    a.adorno && partie("Adorno's analysis", h('p', {class: 'muted'}, `Done ${quand(a.adorno.at)}${a.adorno.aJour ? '' : ', on an older commit'}.`),
       h('p', null, h('b', null, 'Context: '), simple(a.adorno.context)), h('p', null, h('b', null, 'Goal: '), simple(a.adorno.goal)),
-      a.adorno.points.length > 0 && h('details', null, h('summary', {style: 'cursor:pointer'}, s(a.adorno.points.length, 'finding kept', 'findings kept')), h('ul', null, a.adorno.points.map(p => h('li', null, badge(p.blocking ? 'Blocking' : 'Non-blocking', p.blocking ? 'bad' : ''), ' ', h('b', null, simple(p.title)), h('div', null, simple(p.detail)), p.file && lien(p.lien, h('code', null, `${p.file}${p.line ? `:${p.line}` : ''}`))))))),
-    !c && !a.adorno && !a.enCours && h('div', {class: 'werk-empty'}, 'No analysis for this PR yet.'));
+      a.adorno.points.length > 0 && h('details', null, h('summary', {class: 'pli', 'data-cle': 'constats'}, icone('chevron-right', 12), s(a.adorno.points.length, 'finding kept', 'findings kept')), h('ul', {class: 'constats'}, a.adorno.points.map(constat)))));
 }
 
 // --- Comments tab ---------------------------------------------------------------------------------------------------
@@ -752,7 +776,7 @@ function etiquette(body) {
 
 /** The number of a comment: the same on its card and in the "Review changes" window. */
 const epingle = n => h('span', {class: 'epingle'}, String(n));
-const repere = text => h('span', {class: 'repere'}, text);
+const repere = text => h('span', {class: 'repere', title: text}, text);
 const alerte = (text, ...actions) => h('div', {class: 'note alerte'}, icone('alert-triangle', 14), h('div', {class: 'grow'}, text), actions);
 const TOUCHE = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl ';
 const BLOQUANTS = ['issue', 'todo', 'question', 'suggestion', 'chore'];
