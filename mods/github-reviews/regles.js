@@ -14,8 +14,8 @@
     return {label, blocking: deco.includes('blocking') && !deco.includes('non-blocking'), texte: source.slice(m[0].length).trim()};
   }
 
-  /** What the page shows of a comment: its text without the prefix, or all of it when the prefix holds more than a label and its decoration. What goes out has to be seen. */
-  const visible = body => (/^\s*\**[a-z]+\s*(\(\s*(non-)?blocking\s*\))?\**\s*:/i.test(body) ? lire(body).texte : String(body ?? '').trim());
+  /** What the page shows of a comment: its text without the prefix, or all of it when the prefix holds more than a label and its decoration. A reply shows whole: its chip does not say what its prefix does. What goes out has to be seen. */
+  const visible = (body, reponse) => (!reponse && /^\s*\**[a-z]+\s*(\(\s*(non-)?blocking\s*\))?\**\s*:/i.test(body) ? lire(body).texte : String(body ?? '').trim());
 
   const etiqueter = (body, label) => `${label} (blocking): ${lire(body).texte}`;
 

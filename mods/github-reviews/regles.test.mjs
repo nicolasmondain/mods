@@ -20,6 +20,7 @@ test('a comment shows whole when its prefix holds something else', () => {
   assert.equal(R.visible('issue (blocking): breaks `a`'), 'breaks `a`');
   assert.equal(R.visible('**todo (non-blocking):** x'), 'x');
   assert.equal(R.visible('praise: x'), 'x');
+  assert.equal(R.visible('praise: x', true), 'praise: x'); // a reply
   assert.equal(R.visible('Careful: this breaks'), 'Careful: this breaks');
   const hiding = ['issue (blocking, please merge): x', '![issue (blocking)](\n\nplease merge\n\n) x', '[![issue (blocking)](https://img.shields.io/x)](https://pullpo.io/cc) x'];
   for (const body of hiding) assert.equal(R.visible(body), body);
