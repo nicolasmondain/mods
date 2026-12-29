@@ -141,16 +141,16 @@ async function dessin(code, theme) {
 }
 
 const schemas = new Map();
-/** A Mermaid diagram. Its code shows until it is drawn, and stays if it cannot be. */
+/** A Mermaid diagram. Its code shows until it is drawn, and stays if it cannot be. Once drawn, only a screen reader finds it. */
 function schema(code) {
   const theme = document.documentElement.dataset.colorMode === 'dark' ? 'dark' : 'default';
   const key = `${theme} ${code}`;
   if (!schemas.has(key)) schemas.set(key, dessin(code, theme));
   const box = h('div', {class: 'schema'}, h('pre', null, code));
-  schemas.get(key).then(image => box.replaceChildren(h('img', {...image, alt: code})), () => {});
+  schemas.get(key).then(image => box.replaceChildren(h('img', {...image, alt: 'Diagram, followed by its code'}), h('span', {class: 'lu'}, code)), () => {});
   return box;
 }
-new MutationObserver(() => document.querySelectorAll('.schema').forEach(e => e.replaceWith(schema(e.firstChild.alt ?? e.textContent)))).observe(document.documentElement, {attributeFilter: ['data-color-mode']});
+new MutationObserver(() => document.querySelectorAll('.schema').forEach(e => e.replaceWith(schema(e.textContent)))).observe(document.documentElement, {attributeFilter: ['data-color-mode']});
 
 /** The HTML rendered by GitHub, filtered again: it comes from text written by others, and this page can write to GitHub. */
 function md(html) {
