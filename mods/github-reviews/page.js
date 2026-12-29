@@ -25,6 +25,7 @@ function h(tag, props, ...kids) {
   return el;
 }
 const lien = (url, ...kids) => (/^https:\/\//.test(url ?? '') ? h('a', {href: url}, ...kids) : h('span', null, ...kids));
+const lienIcone = url => /^https:\/\//.test(url ?? '') && h('a', {class: 'icone', href: url, title: 'Open on GitHub', 'aria-label': 'Open on GitHub'}, h('werk-icon', {name: 'external-link', size: '14'}));
 const badge = (text, tone) => h('span', {class: `werk-badge${tone ? ` werk-badge-${tone}` : ''}`}, text);
 const bouton = (text, onclick, {style = '', ...props} = {}) => h('button', {type: 'button', class: `werk-btn ${style}`, onclick, disabled: S.occupe, ...props}, text);
 const s = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
@@ -407,14 +408,14 @@ function dessiner() {
 
 // --- PR tab, like on GitHub -----------------------------------------------------------------------------------------
 
-const entete = (who, text, url, ...more) => h('header', null, avatar(who), h('b', null, who?.login ?? 'ghost'), h('span', {class: 'muted'}, text), ...more, h('span', {class: 'grow'}), url && lien(url, 'Link'));
+const entete = (who, text, url, ...more) => h('header', null, avatar(who), h('b', null, who?.login ?? 'ghost'), h('span', {class: 'muted'}, text), ...more, h('span', {class: 'grow'}), lienIcone(url));
 
 function fil(t, extrait = true) {
   const [first, ...rest] = t.comments.nodes;
   if (!first) return h('div');
   const inner = h('div', null,
     extrait && first.diffHunk && diff(first.diffHunk, {fin: 6}),
-    [first, ...rest].map(c => h('div', {class: 'reponse'}, h('div', {class: 'row', style: 'margin-bottom:6px'}, avatar(c.author), h('b', null, c.author?.login ?? 'ghost'), h('span', {class: 'muted'}, quand(c.createdAt)), c.state === 'PENDING' && badge('Pending', 'warn'), lien(c.url, 'Link')), md(c.bodyHTML))));
+    [first, ...rest].map(c => h('div', {class: 'reponse'}, h('div', {class: 'row', style: 'margin-bottom:6px'}, avatar(c.author), h('b', null, c.author?.login ?? 'ghost'), h('span', {class: 'muted'}, quand(c.createdAt)), c.state === 'PENDING' && badge('Pending', 'warn'), lienIcone(c.url)), md(c.bodyHTML))));
   const title = [h('span', {class: 'grow'}, `${t.path}${t.line ? `:${t.line}` : ''}`), t.isResolved && badge('Resolved', 'good'), t.isOutdated && badge('Outdated')];
   return h('details', {class: 'fichier', style: 'margin:0', open: !t.isResolved}, h('summary', null, title), inner);
 }
@@ -485,7 +486,7 @@ function fichiers(pr) {
     const fils = pr.reviewThreads.nodes.filter(t => t.path === f.path && t.line);
     slot.addEventListener('dessine', () => slot.replaceChildren(f.patch ? diff(f.patch, {fils}) : h('div', {class: 'werk-empty'}, h('span', null, 'GitHub does not provide the diff of this file (binary or too large). ', lien(f.lien, 'View on GitHub')))), {once: true});
     const el = h('details', {class: 'fichier', open: !big && f.status !== 'removed'},
-      h('summary', null, h('span', {class: 'grow'}, f.avant ? `${f.avant} → ${f.path}` : f.path), fils.length > 0 && badge(s(fils.length, 'thread')), f.status === 'added' && badge('New', 'good'), f.status === 'removed' && badge('Deleted', 'bad'), h('span', {class: 'plus'}, `+${f.additions}`), h('span', {class: 'moins'}, `-${f.deletions}`), lien(f.lien, 'Link')), slot);
+      h('summary', null, h('span', {class: 'grow'}, f.avant ? `${f.avant} → ${f.path}` : f.path), fils.length > 0 && badge(s(fils.length, 'thread')), f.status === 'added' && badge('New', 'good'), f.status === 'removed' && badge('Deleted', 'bad'), h('span', {class: 'plus'}, `+${f.additions}`), h('span', {class: 'moins'}, `-${f.deletions}`), lienIcone(f.lien)), slot);
     eye.observe(slot);
     return el;
   };
