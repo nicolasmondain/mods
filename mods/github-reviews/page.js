@@ -1,4 +1,4 @@
-/* global Regles, mermaid */
+/* global LUCIDE, Regles, mermaid */
 const mod = window.n8nWerkMod;
 const R = Regles;
 const $ = id => document.getElementById(id);
@@ -25,6 +25,12 @@ function h(tag, props, ...kids) {
   return el;
 }
 const lien = (url, ...kids) => (/^https:\/\//.test(url ?? '') ? h('a', {href: url}, ...kids) : h('span', null, ...kids));
+/** An icon: from the kit Werk gives to mods, else from vendor/lucide.js. */
+function icone(name, size = 14, cls = '') {
+  const el = h('span', {class: `ic ${cls}`, 'aria-hidden': 'true'});
+  el.innerHTML = Object.hasOwn(LUCIDE, name) ? `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${LUCIDE[name]}</svg>` : mod.icon(name, {size});
+  return el;
+}
 const lienIcone = url => /^https:\/\//.test(url ?? '') && h('a', {class: 'icone', href: url, title: 'Open on GitHub', 'aria-label': 'Open on GitHub'}, h('werk-icon', {name: 'external-link', size: '14'}));
 const badge = (text, tone) => h('span', {class: `werk-badge${tone ? ` werk-badge-${tone}` : ''}`}, text);
 const bouton = (text, onclick, {style = '', ...props} = {}) => h('button', {type: 'button', class: `werk-btn ${style}`, onclick, disabled: S.occupe, ...props}, text);
@@ -399,19 +405,55 @@ async function ouvrir(p) {
   }
 }
 
+const ETAT = {DRAFT: ['git-pull-request-draft', 'Draft', ''], OPEN: ['git-pull-request', 'Open', 'ouverte'], MERGED: ['git-merge', 'Merged', 'mergee'], CLOSED: ['git-pull-request-closed', 'Closed', 'fermee']};
+const AVIS = {APPROVED: ['Approved', 'plus'], CHANGES_REQUESTED: ['Changes', 'moins'], REVIEW_REQUIRED: ['Pending', 'doux']};
+const checksDe = pr => pr.tip.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? [];
+const compte = n => n > 0 && h('span', null, String(n));
+
+/** Checks, review and threads at a glance, as in the PR tab of Source Control. */
+function bande(pr) {
+  const checks = checksDe(pr);
+  const n = r => checks.filter(c => R.resultat(c) === r).length;
+  const [glyph, ton] = n('fail') ? ['circle-x', 'moins'] : n('pending') ? ['loader-circle', 'doux tourne'] : ['circle-check', checks.length ? 'plus' : 'doux'];
+  const [avis, couleur] = AVIS[pr.reviewDecision] ?? ['None', 'doux'];
+  const ouverts = pr.reviewThreads.nodes.filter(t => !t.isResolved).length;
+  const cellule = (name, title, ...kids) => h('div', {title}, h('span', null, name), h('b', null, ...kids));
+  return h('div', {class: 'bande'},
+    cellule('Checks', R.resume(checks) || 'No checks', icone(glyph, 11, ton), h('code', null, checks.length ? `${n('pass')}/${checks.length}` : '-')),
+    cellule('Review', null, h('span', {class: couleur}, couleur === 'plus' && icone('check', 11), avis)),
+    cellule('Threads', s(ouverts, 'open thread'), icone('message-square', 11, 'doux'), h('code', null, String(ouverts))));
+}
+
 function dessiner() {
   const {pr, review} = S.d;
-  const count = review.comments.length + review.brouillons.length;
-  const tabs = {pr: 'PR', analyse: 'Analysis', commentaires: `Comments${count ? ` (${count})` : ''}`};
-  const [etat, ton] = pr.isDraft ? ['Draft', ''] : {OPEN: ['Open', 'good'], MERGED: ['Merged', ''], CLOSED: ['Closed', 'bad']}[pr.state];
+  const tabs = {pr: ['PR'], analyse: ['Analysis'], commentaires: ['Comments', review.comments.length + review.brouillons.length]};
+  const [glyph, etat, ton] = ETAT[pr.isDraft ? 'DRAFT' : pr.state];
   const box = $('detail');
   const top = box.scrollTop;
-  box.replaceChildren(
+  const aller = k => {
+    const y = box.scrollTop;
+    S.onglet = k;
+    dessiner();
+    box.scrollTop = Math.min(y, box.querySelector('.entete').offsetHeight); // the tabs stay where they are
+  };
+  const fleches = e => {
+    const step = {ArrowRight: 1, ArrowLeft: -1}[e.key];
+    if (!step) return;
+    const keys = Object.keys(tabs);
+    aller(keys[(keys.indexOf(S.onglet) + step + keys.length) % keys.length]);
+    box.querySelector('.onglet[aria-selected=true]').focus();
+  };
+  redessiner(box,
     h('div', {class: 'entete'},
-      h('h2', null, pr.title, ' ', h('span', {class: 'muted'}, `#${pr.number}`)),
-      h('div', {class: 'row'}, badge(etat, ton), h('span', {class: 'muted'}, `${pr.author?.login ?? 'ghost'} · ${pr.repo}`), lien(pr.url, 'View on GitHub'), h('span', {class: 'grow'}), bouton('Reload', () => ouvrir(cible()), {style: 'werk-btn-sm'})),
-      h('div', {class: 'onglets', role: 'tablist'}, Object.entries(tabs).map(([k, n]) => h('button', {type: 'button', class: 'onglet', role: 'tab', 'data-onglet': k, 'aria-selected': String(S.onglet === k), onclick: () => ((S.onglet = k), dessiner(), (box.scrollTop = 0))}, n)))),
-    h('div', {class: 'corps', role: 'tabpanel'}, {pr: vuePr, analyse: vueAnalyse, commentaires: vueCommentaires}[S.onglet]()));
+      h('div', {class: 'row'}, h('span', {class: `etat ${ton}`}, icone(glyph, 11), etat), h('span', {class: 'grow'}),
+        h('a', {class: 'action', href: pr.url, 'data-cle': 'github'}, 'GitHub', icone('external-link', 11)),
+        h('button', {type: 'button', class: 'action', title: 'Reload', 'aria-label': 'Reload', 'data-cle': 'recharger', disabled: S.occupe, onclick: () => ouvrir(cible())}, icone('refresh-cw', 12))),
+      h('h2', null, pr.title),
+      h('p', {class: 'ref'}, h('code', null, `#${pr.number}`), h('code', null, pr.headRefName), 'into', h('code', null, pr.baseRefName), `· ${pr.repo} · ${pr.author?.login ?? 'ghost'}`),
+      bande(pr),
+      pr.mergeable === 'CONFLICTING' && h('div', {class: 'note erreur row'}, icone('alert-circle', 14), h('span', {class: 'grow'}, `This branch has conflicts with ${pr.baseRefName}. Resolve them before merging.`))),
+    h('div', {class: 'onglets', role: 'tablist', 'aria-label': 'Pull request', onkeydown: fleches}, Object.entries(tabs).map(([k, [name, n]]) => h('button', {type: 'button', class: 'onglet', role: 'tab', id: `onglet-${k}`, 'data-onglet': k, 'data-cle': `onglet-${k}`, tabindex: S.onglet === k ? '0' : '-1', 'aria-selected': String(S.onglet === k), onclick: () => aller(k)}, name, compte(n)))),
+    h('div', {class: 'corps', role: 'tabpanel', 'aria-labelledby': `onglet-${S.onglet}`}, {pr: vuePr, analyse: vueAnalyse, commentaires: vueCommentaires}[S.onglet]()));
   box.scrollTop = top;
 }
 
@@ -431,11 +473,10 @@ function fil(t, extrait = true) {
 
 function vuePr() {
   const {pr} = S.d;
-  const checks = pr.tip.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? [];
-  const vues = {conversation: 'Conversation', commits: `Commits ${pr.commits.totalCount}`, checks: `Checks ${checks.length}`, fichiers: `Files changed ${pr.changedFiles}`};
+  const checks = checksDe(pr);
+  const vues = {conversation: ['Conversation'], commits: ['Commits', pr.commits.totalCount], checks: ['Checks', checks.length], fichiers: ['Files', pr.changedFiles]};
   return h('div', null,
-    h('p', {class: 'muted', style: 'margin-bottom:12px'}, h('b', null, pr.author?.login ?? 'ghost'), `: ${s(pr.commits.totalCount, 'commit')} from `, h('code', null, pr.headRefName), ' into ', h('code', null, pr.baseRefName), ' · ', h('span', {class: 'plus'}, `+${pr.additions}`), ' ', h('span', {class: 'moins'}, `-${pr.deletions}`)),
-    h('div', {class: 'werk-tabs'}, Object.entries(vues).map(([k, n]) => h('button', {type: 'button', class: `werk-tab${S.vue === k ? ' active' : ''}`, 'data-vue': k, 'aria-pressed': String(S.vue === k), onclick: () => ((S.vue = k), dessiner())}, n))),
+    h('div', {class: 'werk-tabs', role: 'group', 'aria-label': 'Show'}, Object.entries(vues).map(([k, [name, n]]) => h('button', {type: 'button', class: `werk-tab${S.vue === k ? ' active' : ''}`, 'data-vue': k, 'data-cle': `vue-${k}`, 'aria-pressed': String(S.vue === k), onclick: () => ((S.vue = k), dessiner())}, name, compte(n)))),
     {conversation: () => conversation(pr, checks), commits: () => commits(pr), checks: () => controles(checks), fichiers: () => fichiers(pr)}[S.vue]());
 }
 
