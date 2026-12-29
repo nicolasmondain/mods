@@ -121,7 +121,7 @@ test('a review that GitHub refuses leaves its PR in the list', async () => {
   const app = demarrer();
   await app.rpc.liste({});
   assert.equal((await envoyer(app, 'COMMENT')).erreur, 'Not allowed.');
-  assert.deepEqual(await numeros(app.rpc.liste({cache: true})), [3, 2]);
+  assert.deepEqual(await numeros(app.rpc.liste({})), [3, 2]);
 });
 
 test('a list being read while a review is sent does not bring its PR back', async () => {
