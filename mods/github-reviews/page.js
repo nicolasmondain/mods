@@ -1,4 +1,4 @@
-/* global Regles */
+/* global Regles, mermaid */
 const mod = window.n8nWerkMod;
 const R = Regles;
 const $ = id => document.getElementById(id);
@@ -80,6 +80,52 @@ function image(el, url) {
 }
 const avatar = who => (who?.avatarUrl ? image(h('img', {class: 'avatar', alt: ''}), who.avatarUrl) : h('span', {class: 'avatar'}));
 
+/** Draws in a frame that cannot reach this page: a diagram is text written by others, and this page can write to GitHub. */
+function atelier() {
+  onmessage = async ({data: {code, theme}, ports: [port]}) => {
+    try {
+      mermaid.initialize({startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, theme, fontFamily: 'system-ui, sans-serif'});
+      const {svg} = await mermaid.render('schema', code);
+      const el = new DOMParser().parseFromString(svg, 'text/html').querySelector('svg');
+      // An image needs a size in pixels, and Mermaid gives a width in %.
+      el.setAttribute('width', el.viewBox.baseVal.width);
+      el.setAttribute('height', el.viewBox.baseVal.height);
+      port.postMessage(new XMLSerializer().serializeToString(el));
+    } catch {
+      port.postMessage(''); // no Mermaid, or a mistake in the diagram
+    }
+  };
+}
+
+let cadre;
+async function dessin(code, theme) {
+  const frame = await (cadre ??= new Promise(ok => {
+    // shortcut: the address of Werk's own Mermaid is not documented for mods, ship Mermaid with the mod if it goes away
+    const el = h('iframe', {class: 'atelier', sandbox: 'allow-scripts', 'aria-hidden': 'true', srcdoc: `<script src="werk-preview://kit/mermaid.js"></script><script>(${atelier})()</script>`, onload: () => ok(el.contentWindow)});
+    document.body.append(el);
+  }));
+  const {port1, port2} = new MessageChannel();
+  const svg = await new Promise(ok => {
+    port1.onmessage = e => ok(e.data);
+    frame.postMessage({code, theme}, '*', [port2]);
+  });
+  const img = h('img', {src: `data:image/svg+xml,${encodeURIComponent(svg)}`});
+  await img.decode(); // refuses an empty drawing
+  return {src: img.src, style: `min-width:${Math.round(img.naturalWidth * 0.7)}px`}; // any smaller, its text cannot be read
+}
+
+const schemas = new Map();
+/** A Mermaid diagram. Its code shows until it is drawn, and stays if it cannot be. */
+function schema(code) {
+  const theme = document.documentElement.dataset.colorMode === 'dark' ? 'dark' : 'default';
+  const key = `${theme} ${code}`;
+  if (!schemas.has(key)) schemas.set(key, dessin(code, theme));
+  const box = h('div', {class: 'schema'}, h('pre', null, code));
+  schemas.get(key).then(image => box.replaceChildren(h('img', {...image, alt: code})), () => {});
+  return box;
+}
+new MutationObserver(() => document.querySelectorAll('.schema').forEach(e => e.replaceWith(schema(e.firstChild.alt ?? e.textContent)))).observe(document.documentElement, {attributeFilter: ['data-color-mode']});
+
 /** The HTML rendered by GitHub, filtered again: it comes from text written by others, and this page can write to GitHub. */
 function md(html) {
   const doc = new DOMParser().parseFromString(html ?? '', 'text/html');
@@ -90,6 +136,7 @@ function md(html) {
     a.textContent = 'Watch the video';
     v.replaceWith(a);
   }
+  for (const e of doc.querySelectorAll('section[data-type="mermaid"]')) e.replaceWith(schema(e.querySelector('pre')?.textContent ?? ''));
   const pics = [];
   for (const e of doc.body.querySelectorAll('*')) {
     for (const a of [...e.attributes]) if (/^on|^style$|^id$|^srcset$|^formaction$/i.test(a.name)) e.removeAttribute(a.name);
