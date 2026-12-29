@@ -52,7 +52,8 @@ function confirmer(text, sure, action, props = {}) {
     b.replaceChildren(on ? sure : text);
     if (props['aria-label']) b.setAttribute('aria-label', on ? sure : props['aria-label']);
   };
-  const b = bouton(text, () => {
+  const b = bouton(text, e => {
+    if (e.detail > 1) return; // the second click of a double click is not an answer
     if (armed) {
       clearTimeout(armed);
       return action();
