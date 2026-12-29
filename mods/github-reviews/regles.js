@@ -14,6 +14,9 @@
     return {label, blocking: deco.includes('blocking') && !deco.includes('non-blocking'), texte: source.slice(m[0].length).trim()};
   }
 
+  /** What the page shows of a comment: its text without the prefix, or all of it when the prefix holds more than a label and its decoration. What goes out has to be seen. */
+  const visible = body => (/^\s*\**[a-z]+\s*(\(\s*(non-)?blocking\s*\))?\**\s*:/i.test(body) ? lire(body).texte : String(body ?? '').trim());
+
   const etiqueter = (body, label) => `${label} (blocking): ${lire(body).texte}`;
 
   /** A non-blocking point on one line, for the final text. */
@@ -169,5 +172,5 @@
     return new Set(choix.flatMap(id => (id.includes('/') ? squads.get(id) ?? [] : id)));
   }
 
-  root.Regles = {LABELS, lire, etiqueter, concis, ajouterNonBloquants, obstacles, lignes, morceau, suggestions, auteurs, derniers, paires, resultat, resume, duree};
+  root.Regles = {LABELS, lire, visible, etiqueter, concis, ajouterNonBloquants, obstacles, lignes, morceau, suggestions, auteurs, derniers, paires, resultat, resume, duree};
 })(globalThis);

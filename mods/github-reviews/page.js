@@ -836,7 +836,7 @@ function carteCommentaire(c, genre, n) {
     const action = genre === 'brouillon' ? bouton('Add to the review', () => ajouter(c.body), props) : genre === 'attente' && !c.valide && bouton('Mark as ready', () => enregistrer(c.body, true), {...props, 'data-action': 'valider'});
     return [
       h('div', {class: 'propos'}, n && epingle(n),
-        h('div', {class: 'grow'}, h('p', {class: 'texte'}, simple(R.lire(c.body).texte)),
+        h('div', {class: 'grow'}, h('p', {class: 'texte'}, simple(R.visible(c.body))),
           h('div', {class: 'row'}, c.reponse ? badge('Reply') : etiquette(c.body), c.line && repere(`Line ${c.line}`), h('span', {class: `point ${ton}`}, mot), ok && action)),
         h('div', {class: 'ronds'},
           lienIcone(c.url, `Open the comment on ${ou} on GitHub`),
@@ -969,7 +969,7 @@ function panneau() {
   check();
   const souci = c => (c.id in review.edits ? 'Edited' : !c.reponse && !R.lire(c.body).blocking ? 'Not blocking' : !c.valide && 'Not ready');
   const ligne = (c, i) => h('li', null, h('button', {type: 'button', onclick: () => voirCarte(c.id)}, epingle(i + 1),
-    h('span', {class: 'grow'}, h('span', {class: 'extrait'}, simple(R.lire(c.body).texte)),
+    h('span', {class: 'grow'}, h('span', {class: 'extrait'}, simple(R.visible(c.body))),
       h('span', {class: 'row'}, c.reponse ? badge('Reply') : etiquette(c.body), repere(`${c.path.split('/').pop()}${c.line ? ` · Line ${c.line}` : ''}`), souci(c) && h('span', {class: 'souci'}, souci(c))))));
   return h('div', {class: 'fenetre', role: 'dialog', 'aria-label': 'Review changes', tabindex: '-1'},
     h('header', null, h('h2', null, 'Review changes', n > 0 && h('span', null, ` · ${n}`)), files > 0 && h('span', null, s(files, 'file'))),
