@@ -126,6 +126,14 @@ test('the final text I saved wins, but an emptied one only until the bot prepare
   assert.deepEqual(await lire(), ['encours', 'Read a third time.']);
 });
 
+test('an analysis without a date is ignored, and the list still works', async () => {
+  ecrire('.adorno/runs/review-requested-20260110T000000-1-1/pr-5/analysis.json', {repo: 'acme/app', number: 5, headSha: 'abc', draftBody: 'Without a date.'});
+  github({si: ['search('], data: {req: {nodes: [pr(1), pr(5)]}, mine: {nodes: []}}});
+  const {ok, erreur, prs} = await demarrer().rpc.liste({});
+  assert.ok(ok, erreur);
+  assert.deepEqual(prs.map(p => [p.number, p.status]), [[5, 'demandee'], [1, 'encours']]);
+});
+
 test('the comments already in my pending review on GitHub are not offered again as drafts', async () => {
   const attente = {id: 'R_9', state: 'PENDING', submittedAt: null, url: '', body: 'One point inline.', comments: {nodes: [{...COMMENT, id: 'C_1', originalLine: 1, outdated: false, diffHunk: '', url: '', replyTo: null}]}};
   github({si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(9, [attente]), id: 'PR_9', state: 'OPEN'}}}});

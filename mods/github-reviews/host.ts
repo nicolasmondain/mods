@@ -85,7 +85,7 @@ function analysisIn(dir: string): Locale | null {
   if (known) return known;
   try {
     const a = JSON.parse(readFileSync(join(dir, 'analysis.json'), 'utf8'));
-    if (!a.repo || !a.number) return null;
+    if (!a.repo || !a.number || !a.analyzedAt) return null;
     const found = {dir, a};
     seen.set(dir, found);
     return found;
