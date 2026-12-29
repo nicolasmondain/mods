@@ -90,6 +90,18 @@ test('a text prepared with nothing to comment on is the final text', async () =>
   assert.deepEqual([review.pending, review.comments, review.brouillons], [null, [], []]);
 });
 
+test('a draft set aside is no longer ready to send, one moved to the final text still is', async () => {
+  github({si: ['search('], data: {req: {nodes: [pr(7)]}, mine: {nodes: []}}}, {si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(7), id: 'PR_7', state: 'OPEN'}}}});
+  const apres = async (methode, p) => {
+    const {rpc} = demarrer();
+    const {ok, erreur} = await rpc[methode]({repo: 'acme/app', number: 7, ...p});
+    assert.ok(ok, erreur);
+    return (await rpc.liste({})).prs[0].status;
+  };
+  assert.equal(await apres('supprimer', {brouillon: 0}), 'demandee');
+  assert.equal(await apres('versTexte', {brouillons: [0]}), 'encours');
+});
+
 test('the comments already in my pending review on GitHub are not offered again as drafts', async () => {
   const attente = {id: 'R_9', state: 'PENDING', submittedAt: null, url: '', body: 'One point inline.', comments: {nodes: [{...COMMENT, id: 'C_1', originalLine: 1, outdated: false, diffHunk: '', url: '', replyTo: null}]}};
   github({si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(9, [attente]), id: 'PR_9', state: 'OPEN'}}}});

@@ -132,12 +132,15 @@ const readJson = (path: string) => {
   }
 };
 
-/** What the bot prepared since my last review: a text, and the comments that are not on GitHub yet. */
+/** What the bot prepared since my last review: a text, and the comments that are neither on GitHub nor set aside. */
 function prepared(l: Locale | undefined, reviews: any[]) {
   const lastSent = reviews.map(x => x.submittedAt ?? '').sort().pop() ?? '';
   if (!l || String(l.a.analyzedAt) <= lastSent) return null; // an analysis older than my last review is out of date
   const final = readJson(join(l.dir, 'review-final.json'));
-  return {dir: l.dir, at: l.a.analyzedAt, texte: l.a.draftBody || final?.body || '', comments: l.a.review?.state === 'pending' ? [] : (final?.comments ?? [])};
+  const {ecartes} = note(`${l.a.repo}#${l.a.number}`);
+  const skip = ecartes?.at === l.a.analyzedAt ? ecartes.idx : [];
+  const comments = l.a.review?.state === 'pending' ? [] : (final?.comments ?? []).map((c: any, idx: number) => ({...c, idx})).filter((c: any) => !skip.includes(c.idx));
+  return {dir: l.dir, texte: l.a.draftBody || final?.body || '', comments};
 }
 
 // --- GitHub ----------------------------------------------------------------------------------------------------------
@@ -164,9 +167,11 @@ async function fetchList() {
   for (const p of all.values()) {
     const pending = p.mine.nodes.find((n: any) => n.state === 'PENDING');
     if (!pending && !requested.has(p.url)) continue; // review already sent, and not requested again
-    const l = local.get(`${p.repository.nameWithOwner}#${p.number}`);
+    const key = `${p.repository.nameWithOwner}#${p.number}`;
+    const l = local.get(key);
     const bot = prepared(l, p.mine.nodes);
-    const status = pending || bot?.texte || bot?.comments.length ? 'encours' : 'demandee';
+    const texte = bot && (note(key).final ?? bot.texte); // the text I edited in the page, or emptied, wins
+    const status = pending || texte || bot?.comments.length ? 'encours' : 'demandee';
     prs.push({
       repo: p.repository.nameWithOwner, number: p.number, title: p.title, url: p.url, author: p.author?.login ?? 'ghost',
       updatedAt: p.updatedAt, additions: p.additions, deletions: p.deletions, files: p.changedFiles, status,
@@ -303,7 +308,6 @@ function review(r: Ref, pr: any) {
   const bot = prepared(locales().get(r.key), pr.mine.nodes);
   let brouillons: any[] = [];
   if (bot?.comments.length) {
-    const skip = n.ecartes?.at === bot.at ? n.ecartes.idx : [];
     let diff = '';
     try {
       diff = readFileSync(join(bot.dir, 'pr.diff'), 'utf8');
@@ -311,8 +315,7 @@ function review(r: Ref, pr: any) {
       // no saved diff: the comment shows without its excerpt
     }
     brouillons = bot.comments
-      .map((c: any, idx: number) => ({idx, body: c.body, path: c.path, line: c.line, side: c.side ?? 'RIGHT', hunk: R.morceau(diff, c.path, c.line, c.side), fichier: fileLink(r, c.path, c.line)}))
-      .filter((c: any) => !skip.includes(c.idx));
+      .map((c: any) => ({idx: c.idx, body: c.body, path: c.path, line: c.line, side: c.side ?? 'RIGHT', hunk: R.morceau(diff, c.path, c.line, c.side), fichier: fileLink(r, c.path, c.line)}));
   }
   const origine = pending?.body?.trim() ? pending.body : (bot?.texte ?? '');
   const comments = (pending?.comments.nodes ?? []).map(shape);
