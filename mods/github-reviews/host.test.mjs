@@ -447,10 +447,13 @@ test('the viewed marks are still there after a restart, and go after 60 days', a
   const p = {repo: 'acme/app', number: 2};
   const app = demarrer();
   await app.rpc.vu({...p, path: 'src/a.ts', sha: 'abc'});
-  assert.deepEqual((await demarrer(app.store).rpc.pr(p)).vus, {'src/a.ts': 'abc'});
   const key = 'vus:acme/app#2';
-  app.store.set(key, {...app.store.get(key), at: Date.now() - 61 * 86_400_000});
-  assert.deepEqual((await demarrer(app.store).rpc.pr(p)).vus, {});
+  const apres = async jours => {
+    app.store.set(key, {...app.store.get(key), at: Date.now() - jours * 86_400_000});
+    return (await demarrer(app.store).rpc.pr(p)).vus;
+  };
+  assert.deepEqual(await apres(59), {'src/a.ts': 'abc'});
+  assert.deepEqual(await apres(61), {});
 });
 
 test('the files come with the version of their content', async () => {
@@ -460,8 +463,8 @@ test('the files come with the version of their content', async () => {
   assert.deepEqual(fichiers.map(f => [f.path, f.sha]), [['src/a.ts', 'abc']]);
 });
 
-test('the checks are asked with their workflow and their times', async () => {
-  github({si: ['pullRequest(number:$num)', 'startedAt completedAt', 'workflowRun{workflow{name}}'], data: {repository: {pullRequest: {...pr(2), id: 'PR_2', state: 'OPEN'}}}});
+test('the checks are asked with their result, their workflow and their times', async () => {
+  github({si: ['pullRequest(number:$num)', 'name conclusion', 'startedAt completedAt', 'workflowRun{workflow{name}}', 'context state'], data: {repository: {pullRequest: {...pr(2), id: 'PR_2', state: 'OPEN'}}}});
   const {ok, erreur} = await demarrer().rpc.pr({repo: 'acme/app', number: 2});
   assert.ok(ok, erreur);
 });
@@ -472,7 +475,9 @@ test('the frames of the page get an address without its query, which holds the k
 
 test('the view comes back as it was left, with the chosen squads and people', async () => {
   const {rpc} = demarrer();
-  const vue = {filtre: 'encours', groupe: 'depot', replies: ['acme/app'], choix: ['acme/squad-data', 'bo'], deux: true};
-  await rpc.vue(vue);
-  assert.deepEqual((await rpc.liste({cache: true})).vue, vue);
+  const vue = {filtre: 'encours', groupe: 'depot', replies: ['acme/app'], choix: ['acme/squad-data', 'bo']};
+  for (const deux of [true, false]) {
+    await rpc.vue({...vue, deux});
+    assert.deepEqual((await rpc.liste({cache: true})).vue, {...vue, deux});
+  }
 });
