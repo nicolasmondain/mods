@@ -146,4 +146,5 @@ test('sums up the checks, with the time each one took', () => {
   assert.equal(R.resume(checks), '1 failing · 2 pending · 2 passing');
   assert.equal(R.resume([]), '');
   assert.deepEqual(checks.map(c => R.duree(c, Date.parse(at(30)))), ['7s', '', '6m', '30s', '', '']);
+  assert.deepEqual([59, 60, 180].map(s => R.duree({startedAt: at(0), completedAt: at(s)})), ['59s', '1m', '3m']);
 });
