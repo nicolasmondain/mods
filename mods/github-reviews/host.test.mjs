@@ -164,12 +164,14 @@ test('a draft set aside is no longer ready to send, one moved to the final text 
   github({si: ['search('], data: {req: {nodes: [pr(7)]}, mine: {nodes: []}}}, {si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(7), id: 'PR_7', state: 'OPEN'}}}});
   const apres = async (methode, p) => {
     const {rpc} = demarrer();
-    const {ok, erreur} = await rpc[methode]({repo: 'acme/app', number: 7, ...p});
+    const cible = {repo: 'acme/app', number: 7};
+    const [{id}] = (await rpc.pr(cible)).review.brouillons;
+    const {ok, erreur} = await rpc[methode]({...cible, ...p(id)});
     assert.ok(ok, erreur);
     return (await rpc.liste({})).prs[0].status;
   };
-  assert.equal(await apres('supprimer', {brouillon: 0}), 'demandee');
-  assert.equal(await apres('versTexte', {brouillons: [0]}), 'encours');
+  assert.equal(await apres('supprimer', id => ({brouillon: id})), 'demandee');
+  assert.equal(await apres('versTexte', id => ({brouillons: [id]})), 'encours');
 });
 
 test('the final text I saved wins, but an emptied one only until the bot prepares another review', async t => {
@@ -194,7 +196,8 @@ test('the final text I saved wins, but an emptied one only until the bot prepare
   analyse(6, {body: 'Read a third time.', comments: [COMMENT], jour: 14});
   assert.deepEqual(await lire(), ['encours', 'Read a third time.']);
   jour(15);
-  await rpc.supprimer({...cible, brouillon: 0}); // this saves something else than the text
+  const [{id}] = (await rpc.pr(cible)).review.brouillons;
+  await rpc.supprimer({...cible, brouillon: id}); // this saves something else than the text
   assert.deepEqual(await lire(), ['encours', 'Read a third time.']);
 });
 
@@ -212,6 +215,91 @@ test('the comments already in my pending review on GitHub are not offered again 
   const {ok, erreur, review} = await demarrer().rpc.pr({repo: 'acme/app', number: 9});
   assert.ok(ok, erreur);
   assert.deepEqual([review.comments.map(c => c.body), review.brouillons], [[COMMENT.body], []]);
+});
+
+const ouverte = number => ({si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(number), id: `PR_${number}`, state: 'OPEN'}}}});
+const NOUVELLE_REVIEW = {si: ['addPullRequestReview('], data: {addPullRequestReview: {pullRequestReview: {id: 'R_1'}}}};
+const NOUVEAU_COMMENTAIRE = {si: ['addPullRequestReviewThread('], data: {addPullRequestReviewThread: {thread: {id: 'T_1'}}}};
+const point = (line, text) => ({path: 'a.ts', line, body: `issue (blocking): ${text}`});
+/** The drafts as the page shows them, without their prefix. */
+const brouillons = ({review}) => review.brouillons.map(b => (review.edits[b.id] ?? b.body).replace('issue (blocking): ', ''));
+
+test('the words I typed stay with their draft, wherever the next analysis puts it', async () => {
+  github(ouverte(11));
+  const {rpc} = demarrer();
+  const cible = {repo: 'acme/app', number: 11};
+  analyse(11, {comments: [point(1, 'one'), point(2, 'two')]});
+  const {id} = (await rpc.pr(cible)).review.brouillons[1];
+  await rpc.brouillon({...cible, edits: {[id]: 'issue (blocking): my words'}});
+  assert.deepEqual(brouillons(await rpc.pr(cible)), ['one', 'my words']);
+  // the bot leaves the side out at times: it is then the right one
+  analyse(11, {comments: [{...point(2, 'two'), side: 'RIGHT'}, point(3, 'three')], jour: 12});
+  assert.deepEqual(brouillons(await rpc.pr(cible)), ['my words', 'three']);
+  analyse(11, {comments: [point(4, 'four')], jour: 13});
+  const dernier = await rpc.pr(cible);
+  assert.deepEqual(brouillons(dernier), ['four']);
+  assert.deepEqual(dernier.review.edits, {}); // one left behind would block the send
+});
+
+test('a draft the bot has replaced goes nowhere, and deleting it leaves the new ones', async () => {
+  github(ouverte(12), NOUVELLE_REVIEW, NOUVEAU_COMMENTAIRE);
+  const {rpc} = demarrer();
+  const cible = {repo: 'acme/app', number: 12};
+  analyse(12, {comments: [point(1, 'older')]});
+  const [{id}] = (await rpc.pr(cible)).review.brouillons;
+  analyse(12, {comments: [point(1, 'newer')], jour: 12});
+  for (const [methode, p] of [['ajouter', {brouillon: id}], ['versTexte', {brouillons: [id]}]]) {
+    const {ok, erreur} = await rpc[methode]({...cible, ...p});
+    assert.equal(ok, false, methode);
+    assert.match(erreur, /Reload the PR\.$/);
+  }
+  assert.equal(questions('mutation('), 0);
+  assert.deepEqual(brouillons(await rpc.supprimer({...cible, brouillon: id})), ['newer']);
+});
+
+test('an analysis that lands while a draft is being added loses none of its comments', async () => {
+  const arrivee = join(home, 'arrivee');
+  github(ouverte(13), NOUVELLE_REVIEW, {...NOUVEAU_COMMENTAIRE, apres: arrivee});
+  const {rpc} = demarrer();
+  const cible = {repo: 'acme/app', number: 13};
+  analyse(13, {comments: [point(1, 'older')]});
+  const [{id}] = (await rpc.pr(cible)).review.brouillons;
+  let fini = false;
+  const ajout = rpc.ajouter({...cible, brouillon: id}).finally(() => (fini = true));
+  while (!fini && !questions('addPullRequestReviewThread(')) await new Promise(r => setTimeout(r, 10));
+  analyse(13, {comments: [point(1, 'newer')], jour: 12});
+  writeFileSync(arrivee, '');
+  const {ok, erreur, review} = await ajout;
+  assert.ok(ok, erreur);
+  assert.deepEqual(brouillons({review}), ['newer']);
+});
+
+test('a draft I set aside hides no other one, even when the bot analyzes the same commit again', async () => {
+  github(ouverte(14));
+  const {rpc} = demarrer();
+  const cible = {repo: 'acme/app', number: 14};
+  analyse(14, {comments: [point(1, 'one'), point(2, 'two')]});
+  for (const {id} of (await rpc.pr(cible)).review.brouillons) await rpc.supprimer({...cible, brouillon: id});
+  assert.deepEqual(brouillons(await rpc.pr(cible)), []);
+  // adorno keeps the date of its first analysis of a commit. The same words elsewhere are another draft.
+  const un = point(1, 'one');
+  analyse(14, {comments: [point(3, 'three'), point(2, 'two'), un, {...un, line: 4}, {...un, path: 'b.ts'}, {...un, side: 'LEFT'}]});
+  assert.deepEqual(brouillons(await rpc.pr(cible)), ['three', 'one', 'one', 'one']);
+});
+
+test('the draft I add or move is the one I chose, and it leaves the list', async () => {
+  github(ouverte(15), NOUVELLE_REVIEW, {...NOUVEAU_COMMENTAIRE, si: [...NOUVEAU_COMMENTAIRE.si, '"p":"a.ts"', '"l":2', '"s":"RIGHT"', '"b":"issue (blocking): two"']});
+  const {rpc} = demarrer();
+  const cible = {repo: 'acme/app', number: 15};
+  analyse(15, {comments: [point(1, 'one'), point(2, 'two'), point(3, 'three')]});
+  const [, deux, trois] = (await rpc.pr(cible)).review.brouillons;
+  const ajout = await rpc.ajouter({...cible, brouillon: deux.id});
+  assert.ok(ajout.ok, ajout.erreur);
+  assert.deepEqual(brouillons(ajout), ['one', 'three']);
+  const passage = await rpc.versTexte({...cible, brouillons: [trois.id], final: ''});
+  assert.ok(passage.ok, passage.erreur);
+  assert.match(passage.review.final, /`a\.ts:3`: three/);
+  assert.deepEqual(brouillons(passage), ['one']);
 });
 
 const page = (nodes, next = null) => ({nodes, pageInfo: {hasNextPage: !!next, endCursor: next}});

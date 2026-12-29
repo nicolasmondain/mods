@@ -132,21 +132,23 @@ const readJson = (path: string) => {
   }
 };
 
+/** A draft is known by what it says and where: at the same position, the next analysis has another comment. */
+const draftId = (c: any) => createHash('sha1').update(JSON.stringify([c.path, c.side ?? 'RIGHT', c.line, c.body])).digest('hex');
+
 /** What the bot prepared since my last review: a text, and the comments that are neither on GitHub nor set aside. */
 function prepared(l: Locale | undefined, reviews: any[]) {
   const lastSent = reviews.map(x => x.submittedAt ?? '').sort().pop() ?? '';
   if (!l || String(l.a.analyzedAt) <= lastSent) return null; // an analysis older than my last review is out of date
   const final = readJson(join(l.dir, 'review-final.json'));
-  const {ecartes} = note(`${l.a.repo}#${l.a.number}`);
-  const skip = ecartes?.at === l.a.analyzedAt ? ecartes.idx : [];
-  const comments = l.a.review?.state === 'pending' ? [] : (final?.comments ?? []).map((c: any, idx: number) => ({...c, idx})).filter((c: any) => !skip.includes(c.idx));
+  const skip = note(`${l.a.repo}#${l.a.number}`).ecartes?.ids ?? [];
+  const comments = l.a.review?.state === 'pending' ? [] : (final?.comments ?? []).map((c: any) => ({...c, id: draftId(c)})).filter((c: any) => !skip.includes(c.id));
   return {dir: l.dir, at: l.a.analyzedAt, texte: l.a.draftBody || final?.body || '', comments};
 }
 
 /** The final text I saved in the page. An emptied one only counts until the bot prepares another review. */
 function savedText(key: string, bot: {at: string} | null) {
   const {final, finalAt} = note(key);
-  // shortcut: a text emptied in a page opened before that review hides it too; have the page say which review it shows once the drafts need it as well
+  // shortcut: a text emptied in a page opened before that review hides it too; have the page say which review it shows if that happens
   return final?.trim() || !bot || finalAt > bot.at ? final : undefined;
 }
 
@@ -322,13 +324,14 @@ function review(r: Ref, pr: any) {
       // no saved diff: the comment shows without its excerpt
     }
     brouillons = bot.comments
-      .map((c: any) => ({idx: c.idx, body: c.body, path: c.path, line: c.line, side: c.side ?? 'RIGHT', hunk: R.morceau(diff, c.path, c.line, c.side), fichier: fileLink(r, c.path, c.line)}));
+      .map((c: any) => ({id: c.id, body: c.body, path: c.path, line: c.line, side: c.side ?? 'RIGHT', hunk: R.morceau(diff, c.path, c.line, c.side), fichier: fileLink(r, c.path, c.line)}));
   }
   const origine = pending?.body?.trim() ? pending.body : (bot?.texte ?? '');
   const comments = (pending?.comments.nodes ?? []).map(shape);
   const envoyees = sent.map((x: any) => ({id: x.id, state: x.state, at: x.submittedAt, url: x.url, body: x.body, comments: x.comments.nodes.filter((c: any) => !c.replyTo).map(shape)})).filter((x: any) => x.body || x.comments.length).reverse();
   // An edit lasts as long as its comment is shown: one left behind would block the send for good.
-  const shown = new Set([...comments, ...envoyees.flatMap((v: any) => v.comments)].map((c: any) => c.id).concat(brouillons.map(b => `b${b.idx}`)));
+  // shortcut: words typed in a draft are dropped once adorno has replaced it; show them apart if that hurts
+  const shown = new Set([...comments, ...brouillons, ...envoyees.flatMap((v: any) => v.comments)].map((c: any) => c.id));
   const bloque = [...comments, ...brouillons].some((c: any) => !c.reponse && R.lire(c.body).blocking);
   return {
     pending: pending && {id: pending.id, url: pending.url},
@@ -422,10 +425,8 @@ const updateBody = (id: string, body: string) => gql('mutation($id:ID!,$b:String
 const deleteComment = (id: string) => gql('mutation($id:ID!){deletePullRequestReviewComment(input:{id:$id}){clientMutationId}}', {id});
 const updateComment = (id: string, body: string) => gql('mutation($id:ID!,$b:String!){updatePullRequestReviewComment(input:{pullRequestReviewCommentId:$id,body:$b}){clientMutationId}}', {id, b: body});
 
-function skipDrafts(r: Ref, idx: number[]) {
-  const at = locales().get(r.key)?.a.analyzedAt;
-  const old = note(r.key).ecartes;
-  setNote(r.key, {ecartes: {at, idx: [...new Set([...(old?.at === at ? old.idx : []), ...idx])]}});
+function skipDrafts(r: Ref, ids: string[]) {
+  setNote(r.key, {ecartes: {ids: [...new Set([...(note(r.key).ecartes?.ids ?? []), ...ids])]}});
 }
 
 function forget(r: Ref, id: string, valid?: string) {
@@ -558,7 +559,7 @@ export default {
       forget(r, found.id, pending && p.valider ? body : undefined);
     });
     write('supprimer', async (r, p, pr) => {
-      if (p.brouillon !== undefined) return skipDrafts(r, [Number(p.brouillon)]);
+      if (p.brouillon !== undefined) return skipDrafts(r, [String(p.brouillon)]);
       const {c: found} = mineOr(pr, String(p.id), p.base);
       // The final text survives even if GitHub removes the review once it is empty.
       const pending = pendingOf(pr);
@@ -567,8 +568,8 @@ export default {
       forget(r, found.id);
     });
     write('ajouter', async (r, p, pr) => {
-      const draft = review(r, pr).brouillons.find(b => b.idx === Number(p.brouillon));
-      if (!draft) throw new Error('Draft not found.');
+      const draft = review(r, pr).brouillons.find(b => b.id === String(p.brouillon));
+      if (!draft) throw new Error('Draft not found: adorno may have analyzed this PR again. Reload the PR.');
       const body = String(p.body ?? draft.body).trim();
       if (!R.lire(body).blocking) throw new Error('Only a blocking comment can be added to the review.');
       const id = pendingOf(pr)?.id ?? (await gql('mutation($id:ID!){addPullRequestReview(input:{pullRequestId:$id}){pullRequestReview{id}}}', {id: pr.id})).addPullRequestReview.pullRequestReview.id;
@@ -577,14 +578,14 @@ export default {
         {r: id, p: draft.path, l: draft.line, s: draft.side, b: body},
       );
       if (!d.addPullRequestReviewThread?.thread) throw new Error('GitHub refuses this line: it is no longer in the diff.');
-      skipDrafts(r, [draft.idx]);
+      skipDrafts(r, [draft.id]);
     });
     write('versTexte', async (r, p, pr) => {
       const ids: string[] = (p.ids ?? []).map(String);
-      const idx: number[] = (p.brouillons ?? []).map(Number);
+      const drafts: string[] = (p.brouillons ?? []).map(String);
       const now = review(r, pr);
-      const moved = [...now.comments.filter((x: any) => ids.includes(x.id)), ...now.brouillons.filter((x: any) => idx.includes(x.idx))];
-      if (moved.length !== ids.length + idx.length) throw new Error('One of these comments has changed. Reload the PR.');
+      const moved = [...now.comments.filter((x: any) => ids.includes(x.id)), ...now.brouillons.filter((x: any) => drafts.includes(x.id))];
+      if (moved.length !== ids.length + drafts.length) throw new Error('One of these comments has changed. Reload the PR.');
       const final = R.ajouterNonBloquants(String(p.final ?? now.final), moved.map(R.concis));
       // The text first, the deletion next: a failure in between loses nothing.
       setNote(r.key, {final});
@@ -594,7 +595,7 @@ export default {
         await deleteComment(id);
         forget(r, id);
       }
-      if (idx.length) skipDrafts(r, idx);
+      if (drafts.length) skipDrafts(r, drafts);
     });
     write('texte', async (r, p, pr) => {
       const final = String(p.final ?? '').trim();
