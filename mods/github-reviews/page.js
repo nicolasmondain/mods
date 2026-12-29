@@ -2,7 +2,7 @@
 const mod = window.n8nWerkMod;
 const R = Regles;
 const $ = id => document.getElementById(id);
-const STATUTS = {encours: 'In progress', demandee: 'Requested'};
+const STATUTS = {encours: 'Draft to send', demandee: 'To review'};
 const FILTRES = {tout: 'All', ...STATUTS};
 const GROUPES = {statut: 'By status', depot: 'By project'};
 const DECISIONS = {COMMENT: 'Comment', REQUEST_CHANGES: 'Request changes', APPROVE: 'Approved'};
@@ -223,7 +223,7 @@ async function ouvrir(p) {
     const r = await rpc('pr', {repo: p.repo, number: p.number});
     if (S.cle !== key) return;
     S.d = r;
-    if (!r.review.pending && !r.review.brouillons.length && !r.review.envoyees.length && S.onglet === 'commentaires') S.onglet = 'pr';
+    if (!r.review.pending && !r.review.brouillons.length && !r.review.envoyees.length && !r.review.final && S.onglet === 'commentaires') S.onglet = 'pr';
     dessiner();
     $('detail').scrollTop = 0;
   } catch (e) {

@@ -132,10 +132,18 @@ const readJson = (path: string) => {
   }
 };
 
+/** What the bot prepared since my last review: a text, and the comments that are not on GitHub yet. */
+function prepared(l: Locale | undefined, reviews: any[]) {
+  const lastSent = reviews.map(x => x.submittedAt ?? '').sort().pop() ?? '';
+  if (!l || String(l.a.analyzedAt) <= lastSent) return null; // an analysis older than my last review is out of date
+  const final = readJson(join(l.dir, 'review-final.json'));
+  return {dir: l.dir, at: l.a.analyzedAt, texte: l.a.draftBody || final?.body || '', comments: l.a.review?.state === 'pending' ? [] : (final?.comments ?? [])};
+}
+
 // --- GitHub ----------------------------------------------------------------------------------------------------------
 
 const ROW = `number title url updatedAt additions deletions changedFiles headRefOid repository{nameWithOwner} author{login}
-  mine:reviews(last:20,author:$me){nodes{state comments{totalCount}}}`;
+  mine:reviews(last:20,author:$me){nodes{state submittedAt comments{totalCount}}}`;
 
 /** The open PRs, created less than a month ago, where my review is still to write or to send. */
 async function fetchList() {
@@ -155,9 +163,10 @@ async function fetchList() {
   const prs = [];
   for (const p of all.values()) {
     const pending = p.mine.nodes.find((n: any) => n.state === 'PENDING');
-    const status = pending ? 'encours' : requested.has(p.url) ? 'demandee' : null;
-    if (!status) continue; // review already sent, and not requested again
+    if (!pending && !requested.has(p.url)) continue; // review already sent, and not requested again
     const l = local.get(`${p.repository.nameWithOwner}#${p.number}`);
+    const bot = prepared(l, p.mine.nodes);
+    const status = pending || bot?.texte || bot?.comments.length ? 'encours' : 'demandee';
     prs.push({
       repo: p.repository.nameWithOwner, number: p.number, title: p.title, url: p.url, author: p.author?.login ?? 'ghost',
       updatedAt: p.updatedAt, additions: p.additions, deletions: p.deletions, files: p.changedFiles, status,
@@ -250,25 +259,21 @@ function review(r: Ref, pr: any) {
     id: c.id, body: c.body, path: c.path, line: c.line ?? c.originalLine, outdated: c.outdated, hunk: c.diffHunk, url: c.url,
     fichier: fileLink(r, c.path, c.outdated ? null : c.line), reponse: !!c.replyTo, valide: n.valides?.[c.id] === c.body,
   });
-  const l = locales().get(r.key);
-  const lastSent = sent.map((x: any) => x.submittedAt ?? '').sort().pop() ?? '';
-  const current = l && String(l.a.analyzedAt) > lastSent ? l : null; // an analysis older than my last review is out of date
-  const prepare = current ? readJson(join(current.dir, 'review-final.json')) : null;
+  const bot = prepared(locales().get(r.key), pr.mine.nodes);
   let brouillons: any[] = [];
-  if (current && current.a.review?.state !== 'pending') {
-    const skip = n.ecartes?.at === current.a.analyzedAt ? n.ecartes.idx : [];
-    const list = prepare?.comments ?? [];
+  if (bot?.comments.length) {
+    const skip = n.ecartes?.at === bot.at ? n.ecartes.idx : [];
     let diff = '';
     try {
-      diff = list.length ? readFileSync(join(current.dir, 'pr.diff'), 'utf8') : '';
+      diff = readFileSync(join(bot.dir, 'pr.diff'), 'utf8');
     } catch {
       // no saved diff: the comment shows without its excerpt
     }
-    brouillons = list
+    brouillons = bot.comments
       .map((c: any, idx: number) => ({idx, body: c.body, path: c.path, line: c.line, side: c.side ?? 'RIGHT', hunk: R.morceau(diff, c.path, c.line, c.side), fichier: fileLink(r, c.path, c.line)}))
       .filter((c: any) => !skip.includes(c.idx));
   }
-  const origine = pending?.body?.trim() ? pending.body : (current?.a.draftBody || prepare?.body || '');
+  const origine = pending?.body?.trim() ? pending.body : (bot?.texte ?? '');
   const comments = (pending?.comments.nodes ?? []).map(shape);
   const bloque = [...comments, ...brouillons].some((c: any) => !c.reponse && R.lire(c.body).blocking);
   return {
