@@ -678,8 +678,6 @@ function fichiers(pr, outils) {
   };
   /** Draws the files again, or with `suite` only the ones that are not there yet. The file being read stays in place. */
   const draw = suite => {
-    const detail = $('detail');
-    const top = detail.scrollTop;
     const bas = outils.parentElement.getBoundingClientRect().bottom;
     const i = suite ? -1 : [...box.children].findIndex(e => e.getBoundingClientRect().bottom > bas);
     const y = i < 0 ? 0 : Math.max(box.children[i].getBoundingClientRect().top, bas);
@@ -692,8 +690,11 @@ function fichiers(pr, outils) {
       st.erreur && h('div', {class: 'note erreur'}, st.erreur),
       st.encours ? h('p', {class: 'muted'}, 'Loading files…') : reste() && bouton(`Load more (${st.liste.length} of ${pr.changedFiles})`, more, {disabled: false}),
     ].filter(Boolean));
-    if (i >= 0) detail.scrollTop += box.children[i].getBoundingClientRect().top - y;
-    else if (!suite) detail.scrollTop = top;
+    if (i >= 0) {
+      // Drawn now, the ones hidden behind the bars included: drawn later, they would push the reader down
+      for (const e of [...box.children].slice(Math.max(0, i - 3), i + 1)) e.querySelector('.code:not([hidden])')?.dispatchEvent(new Event('dessine'));
+      $('detail').scrollTop += box.children[i].getBoundingClientRect().top - y;
+    }
     compter();
   };
   st.draw = draw;

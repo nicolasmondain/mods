@@ -73,8 +73,10 @@ button.werk-tab:focus-visible,.puces button:focus-visible,.pr:focus-visible,.act
 .pr :is(.plus,.moins){font-family:var(--font-mono)}
 
 #detail{--marge:24px;--onglets:33px;height:100vh;overflow:auto;min-width:0}
-/* The bars that stick hide the top of the panel: the place of the reader, a focus and a jump all count from under them. */
-#detail:has(.barre){scroll-padding-top:calc(var(--onglets) + var(--barre,54px))}
+/* The bars that stick hide the top of the panel: a jump or a focus stops under them. A padding on the panel would move the page each time the focus is in a bar. */
+.fiche,.fiche :is(a,button,input),:is(.gh,.commits,.controles) :is(a,summary,.schema,.diff){scroll-margin-top:calc(var(--onglets) + var(--barre,54px))}
+.fiche .code :is(a,summary,.diff){scroll-margin-top:calc(var(--onglets) + var(--barre,54px) + 44px)}
+.lecture :is(a,button,summary,textarea,.diff){scroll-margin-top:calc(var(--onglets) + 12px)}
 .entete{display:grid;gap:8px;padding:14px var(--marge) 12px}
 .entete h2{font-size:13.5px;line-height:1.375;font-weight:600;color:var(--color-ink);overflow-wrap:anywhere}
 .entete h2:focus{outline:0}
