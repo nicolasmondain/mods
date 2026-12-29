@@ -117,8 +117,10 @@ test('the final text I saved wins, but an emptied one only until the bot prepare
   analyse(6, {body: 'Read again.', jour: 12});
   assert.deepEqual(await lire(), ['encours', 'My own words.']);
   jour(13);
-  await rpc.brouillon({...cible, final: '\n'}); // emptied, but for a line break
-  assert.deepEqual(await lire(), ['demandee', '']);
+  for (const final of ['', '\n']) { // emptied, then emptied but for a line break
+    await rpc.brouillon({...cible, final});
+    assert.deepEqual(await lire(), ['demandee', '']);
+  }
   analyse(6, {body: 'Read a third time.', comments: [COMMENT], jour: 14});
   assert.deepEqual(await lire(), ['encours', 'Read a third time.']);
   jour(15);
