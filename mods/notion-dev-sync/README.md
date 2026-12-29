@@ -52,7 +52,7 @@ Create a file named `notion-dev-sync.json` in the mods folder, next to the mod's
 | --- | --- |
 | `me` | Your address in Notion. It tells a task given to someone else from one that was moved. |
 | `defaultProject` | The name of the Werk project where new tasks go. |
-| `databases` | One entry per database, under a name of your choice. |
+| `databases` | One entry per database, under a name of your choice. Keep that name: the tasks already seen are stored with it. |
 | `label` | The word shown before the status of a task. |
 | `url` | The address of the database's data source. |
 | `title`, `person`, `status` | The names of the properties that hold the title, the person in charge and the status. |
@@ -63,7 +63,7 @@ Create a file named `notion-dev-sync.json` in the mods folder, next to the mod's
 
 To find the two addresses, ask an agent in n8n Werk, with a link to your database: "Give me the `collection://` address of this Notion database, and my own `user://` address."
 
-The file is read at each check. When something is wrong in it, the page says what, and keeps the last list.
+The file is read at each check. When something is wrong in it, the page says what, and keeps the last list. After a restart, the list comes back once the file is right.
 
 ## Limits
 
@@ -79,7 +79,7 @@ The file is read at each check. When something is wrong in it, the page says wha
 - `mcp.read`: read Notion, with `notion-query-data-sources` and `notion-fetch` only.
 - `workspace.read`: list your projects and their threads.
 
-The tasks and your choices stay on your computer, in the data of n8n Werk. In the file of `startedElsewhere`, the mod only looks for Notion links.
+The title, status and address of each task, and your choices, are kept in the data of n8n Werk, closed and removed tasks included. If you are signed in to an n8n Werk account, its sync copies them there too. In the file of `startedElsewhere`, the mod only looks for Notion links.
 
 ## Tests
 
