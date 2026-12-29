@@ -118,6 +118,24 @@ test('an organization that refuses keeps its last known squads, and is asked aga
   await app.attendre('gens');
 });
 
+test('an organization that GitHub hides keeps its last known squads until it answers again', async () => {
+  const app = demarrer();
+  const lire = async (...nodes) => {
+    github(orgs(...nodes), ...ACME);
+    await app.rpc.gens({relire: true});
+    await app.attendre('gens');
+    return app.rpc.gens({cache: true});
+  };
+  const connu = await lire({login: 'acme'});
+  assert.ok(connu.equipes.length && connu.personnes.length);
+  const cache = await lire(null);
+  assert.deepEqual([cache.equipes, cache.personnes], [connu.equipes, connu.personnes]);
+  assert.deepEqual(cache.erreurs, ['GitHub hides 1 of your organizations from gh.']);
+  assert.equal((await app.rpc.gens({})).lecture, true); // asked again at the next opening, not a day later
+  await app.attendre('gens');
+  assert.deepEqual((await lire({login: 'acme'})).erreurs, []);
+});
+
 test('when GitHub gives no organization, the filter says why and the list still works', async () => {
   github({si: ['viewer{organizations'], ...REFUS}, {si: ['search('], data: {req: {nodes: [pr(2)]}, mine: {nodes: []}}});
   const app = demarrer();

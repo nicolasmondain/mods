@@ -238,7 +238,7 @@ async function fetchOrg(o: string): Promise<Org> {
   return {login: o, personnes: people.filter(Boolean).map(p => ({login: p.login, nom: p.name || null})), equipes};
 }
 
-/** Reads my organizations again. One that refuses keeps its last known squads and people. Returns what is missing. */
+/** Reads my organizations again. One that refuses, or that GitHub hides, keeps its last known squads and people. Returns what is missing. */
 async function lireGens(): Promise<string> {
   const avant: Org[] = ctx.storage.get('gens')?.orgs ?? [];
   const mine = await tout(c => gql(`query($c:String){viewer{organizations(first:100,after:$c){${INFO} nodes{login}}}}`, {c}, true).then(d => d.viewer.organizations));
@@ -246,6 +246,8 @@ async function lireGens(): Promise<string> {
   for (const {login: o} of mine.filter(Boolean))
     orgs.push(await fetchOrg(o).catch((e: any) => ({personnes: [], equipes: [], ...avant.find(x => x.login === o), login: o, erreur: String(e?.message ?? e).slice(0, 200)})));
   const cachees = mine.length - orgs.length;
+  // GitHub does not name the ones it hides: every organization it no longer gives stays as it was.
+  if (cachees) orgs.push(...avant.filter(x => !orgs.some(y => y.login === x.login)));
   // After a refusal, the next opening asks again instead of waiting a day.
   ctx.storage.set('gens', {at: cachees || orgs.some(x => x.erreur) ? 0 : Date.now(), orgs});
   return cachees ? `GitHub hides ${cachees} of your organizations from gh.` : '';
