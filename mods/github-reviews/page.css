@@ -72,10 +72,10 @@ button.werk-tab:focus-visible,.puces button:focus-visible,.pr:focus-visible,.act
 .pr small{display:flex;gap:6px;align-items:center;flex-wrap:wrap;color:var(--color-muted);font-size:12px;line-height:16px;margin-top:4px}
 .pr :is(.plus,.moins){font-family:var(--font-mono)}
 
-#detail{--marge:24px;--onglets:33px;height:100vh;overflow:auto;min-width:0}
+#detail{--marge:24px;--onglets:33px;--fiche:44px;height:100vh;overflow:auto;min-width:0}
 /* The bars that stick hide the top of the panel: a jump or a focus stops under them. A padding on the panel would move the page each time the focus is in a bar. */
 .corps :not(.barre *){scroll-margin-top:calc(var(--onglets) + var(--barre,54px))}
-.fiche .code *{scroll-margin-top:calc(var(--onglets) + var(--barre,54px) + 44px)}
+.fiche .code *{scroll-margin-top:calc(var(--onglets) + var(--barre,54px) + var(--fiche))}
 .corps .lecture *{scroll-margin-top:calc(var(--onglets) + 12px)}
 .entete{display:grid;gap:8px;padding:14px var(--marge) 12px}
 .entete h2{font-size:13.5px;line-height:1.375;font-weight:600;color:var(--color-ink);overflow-wrap:anywhere}
@@ -194,7 +194,7 @@ span.avatar{display:grid;place-items:center;font-size:10px;font-weight:600;line-
 .fiche{justify-self:stretch;border:1px solid var(--color-hairline);border-radius:var(--radius-card);background:var(--color-surface)}
 /* The header covers the edge of the card in the color of the page, so that it looks the same at rest and stuck. */
 .fiche>header{position:sticky;top:calc(var(--onglets) + var(--barre,54px));z-index:4;margin:-1px;background:var(--color-canvas)}
-.fiche>header>div{display:flex;align-items:center;gap:8px;height:44px;padding:0 12px 0 8px;border:1px solid var(--color-hairline);border-radius:var(--radius-card) var(--radius-card) 0 0;background:var(--color-surface)}
+.fiche>header>div{display:flex;align-items:center;gap:8px;height:var(--fiche);padding:0 12px 0 8px;border:1px solid var(--color-hairline);border-radius:var(--radius-card) var(--radius-card) 0 0;background:var(--color-surface)}
 .fiche.plie>header>div{border-radius:var(--radius-card)}
 .fiche>.code{min-height:40px;overflow:clip;border-radius:0 0 var(--radius-card) var(--radius-card)}
 .fiche .sans{padding:24px 16px;text-align:center;color:var(--color-muted)}
@@ -329,4 +329,6 @@ button.werk-btn.rond.arme,button.werk-btn.rond.arme:hover:not(:disabled){width:a
 #annonce.erreur{background:var(--color-surface);color:var(--color-error-ink);border:1px solid currentColor}
 @media (max-width:1000px){.gh{grid-template-columns:minmax(0,1fr)}.cote{order:-1;grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:760px){body{grid-template-columns:220px minmax(0,1fr)}#detail{--marge:12px}.filtres{grid-template-columns:1fr}}
+/* The smallest window of Werk, with its sidebar open, leaves 486px to the page. The header of a file takes two lines. */
+@media (max-width:600px){body{grid-template-columns:180px minmax(0,1fr)}#detail{--fiche:66px}.large,.carres{display:none}div.werk-tabs{flex-wrap:wrap;height:auto}button.werk-tab{height:24px}.cote{grid-template-columns:minmax(0,1fr)}.fiche>header>div{flex-wrap:wrap;align-content:center;row-gap:0;height:auto;min-height:var(--fiche)}.fiche .chemin{flex:1 0 calc(100% - 32px)}span.werk-badge{height:auto;min-height:20px;line-height:1.3}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
