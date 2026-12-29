@@ -78,38 +78,55 @@ analyse(8, {body: 'Written after my last review.'});
 analyse(9, {body: 'One point inline.', comments: [COMMENT], state: 'pending'});
 
 test('a review is ready to send when it waits on GitHub or when the bot prepared it', async () => {
-  github({si: ['search(', 'submittedAt'], data: {
+  github({si: ['search(', 'submittedAt', 'viewerLatestReviewRequest'], data: {
     req: {nodes: [pr(1), pr(2), pr(3), pr(4, [AVANT, ENVOYEE]), pr(7), pr(8, [AVANT])]},
-    mine: {nodes: [pr(4, [AVANT, ENVOYEE]), pr(5, [{state: 'PENDING', submittedAt: null, comments: {totalCount: 2}}]), pr(6, [ENVOYEE], null), pr(8, [AVANT])]},
+    mine: {nodes: [pr(4, [AVANT, ENVOYEE]), pr(5, [{state: 'PENDING', submittedAt: null, comments: {totalCount: 2}}], null), pr(6, [ENVOYEE], null), pr(8, [AVANT])]},
   }});
   const {ok, erreur, prs} = await demarrer().rpc.liste({});
   assert.ok(ok, erreur);
   assert.deepEqual(Object.fromEntries(prs.map(p => [p.number, p.status])), {1: 'encours', 2: 'demandee', 3: 'demandee', 4: 'demandee', 5: 'encours', 7: 'encours', 8: 'encours'});
 });
 
-const ENVOI = [
-  {si: ['addPullRequestReview('], data: {addPullRequestReview: {clientMutationId: null}}},
+/** What GitHub answers when I review #2 with this decision. */
+const envoi = decision => [
+  {si: ['addPullRequestReview(', `"e":"${decision}"`], data: {addPullRequestReview: {clientMutationId: null}}},
   {si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(2), id: 'PR_2', state: 'OPEN'}}}},
 ];
+const RECHERCHE = {si: ['search('], data: {req: {nodes: [pr(2), pr(3)]}, mine: {nodes: []}}};
 const envoyer = (app, decision) => app.rpc.envoyer({repo: 'acme/app', number: 2, head: 'abc', attendu: [], decision, final: 'Fine.'});
 const numeros = async lecture => (await lecture).prs.map(p => p.number);
 
 for (const decision of ['COMMENT', 'REQUEST_CHANGES', 'APPROVE'])
-  test(`a review sent with ${decision} takes its PR out of the list at once, even if the search of GitHub is late`, async () => {
+  test(`a review sent with ${decision} takes its PR out of the list at once`, async () => {
+    github(...envoi(decision), RECHERCHE);
     const app = demarrer();
-    github({si: ['search('], data: {req: {nodes: [pr(2), pr(3)]}, mine: {nodes: []}}});
     assert.deepEqual(await numeros(app.rpc.liste({})), [3, 2]);
-    const faite = pr(2, [ENVOYEE], null);
-    github(...ENVOI, {si: ['search('], data: {req: {nodes: [faite, pr(3)]}, mine: {nodes: [faite]}}});
     const {envoyee, erreur} = await envoyer(app, decision);
     assert.ok(envoyee, erreur);
     assert.deepEqual(await numeros(app.rpc.liste({cache: true})), [3]);
-    assert.deepEqual(await numeros(app.rpc.liste({})), [3]);
   });
+
+test('a review that waits on GitHub is sent, not written a second time', async () => {
+  const attente = {id: 'R_2', state: 'PENDING', submittedAt: null, url: '', body: '', comments: {nodes: []}};
+  github(
+    {si: ['submitPullRequestReview(', '"id":"R_2"', '"e":"APPROVE"'], data: {submitPullRequestReview: {clientMutationId: null}}},
+    {si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(2, [attente]), id: 'PR_2', state: 'OPEN'}}}},
+  );
+  const {envoyee, erreur} = await envoyer(demarrer(), 'APPROVE');
+  assert.ok(envoyee, erreur);
+});
+
+test('a review that GitHub refuses leaves its PR in the list', async () => {
+  github({si: ['addPullRequestReview('], data: null, errors: [{message: 'Not allowed.'}]}, ...envoi('COMMENT'), RECHERCHE);
+  const app = demarrer();
+  await app.rpc.liste({});
+  assert.equal((await envoyer(app, 'COMMENT')).erreur, 'Not allowed.');
+  assert.deepEqual(await numeros(app.rpc.liste({cache: true})), [3, 2]);
+});
 
 test('a list being read while a review is sent does not bring its PR back', async () => {
   const parti = join(home, 'parti');
-  github(...ENVOI, {si: ['search('], apres: parti, data: {req: {nodes: [pr(2), pr(3)]}, mine: {nodes: []}}});
+  github(...envoi('COMMENT'), {...RECHERCHE, apres: parti});
   const app = demarrer();
   const lecture = app.rpc.liste({});
   assert.ok((await envoyer(app, 'COMMENT')).envoyee);
@@ -117,15 +134,22 @@ test('a list being read while a review is sent does not bring its PR back', asyn
   assert.deepEqual(await numeros(lecture), [3]);
 });
 
+test('a PR comes back when its review is requested again, a minute after the send', async t => {
+  github(...envoi('COMMENT'), RECHERCHE);
+  const app = demarrer();
+  const parti = Date.now();
+  t.mock.timers.enable({apis: ['Date'], now: parti});
+  assert.ok((await envoyer(app, 'COMMENT')).envoyee);
+  t.mock.timers.setTime(parti + 59_000);
+  assert.deepEqual(await numeros(app.rpc.liste({})), [3]);
+  t.mock.timers.setTime(parti + 61_000);
+  assert.deepEqual(await numeros(app.rpc.liste({})), [3, 2]);
+});
+
 test('a review sent on github.com takes its PR out of the list too, even if the search of GitHub is late', async () => {
   const faite = pr(6, [ENVOYEE], null);
   github({si: ['search('], data: {req: {nodes: [faite, pr(3)]}, mine: {nodes: [faite]}}});
   assert.deepEqual(await numeros(demarrer().rpc.liste({})), [3]);
-});
-
-test('a PR comes back when its review is requested again', async () => {
-  github({si: ['search('], data: {req: {nodes: [pr(6, [ENVOYEE])]}, mine: {nodes: [pr(6, [ENVOYEE])]}}});
-  assert.deepEqual(await numeros(demarrer().rpc.liste({})), [6]);
 });
 
 test('a text prepared with nothing to comment on is the final text', async () => {
