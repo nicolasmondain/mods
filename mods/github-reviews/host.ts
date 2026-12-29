@@ -205,9 +205,9 @@ async function fetchPr(r: Ref) {
   const d = await gql(
     `query($o:String!,$n:String!,$num:Int!,$me:String!){repository(owner:$o,name:$n){pullRequest(number:$num){
       ${HEAD} ${MINE} number title url createdAt bodyHTML changedFiles baseRefName headRefName mergeable reviewDecision ${WHO}
-      labels(first:20){nodes{name color}}
+      labels(first:20){nodes{name}}
       latestReviews(first:20){nodes{state author{login}}}
-      commits(last:100){totalCount nodes{commit{oid abbreviatedOid messageHeadline committedDate url author{name user{login}}}}}
+      commits(last:100){totalCount nodes{commit{abbreviatedOid messageHeadline committedDate url author{name user{login}}}}}
       tip:commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{... on CheckRun{name conclusion detailsUrl startedAt completedAt checkSuite{workflowRun{workflow{name}}}} ... on StatusContext{context state targetUrl}}}}}}}
       comments(last:50){nodes{${WHO} createdAt bodyHTML url}}
       reviews(last:50){nodes{state submittedAt bodyHTML url ${WHO}}}
