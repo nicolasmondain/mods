@@ -204,6 +204,7 @@ function champGens() {
   const notes = h('div', {role: 'status', class: 'muted'});
   const box = h('div', {class: 'gens', hidden: true, onmousedown: e => e.preventDefault()}, rows, notes); // a click leaves the focus in the field
   const chips = h('div', {class: 'puces', role: 'group', 'aria-label': 'Chosen squads and people'});
+  const dit = h('div', {role: 'status', class: 'lu'}); // heard by a screen reader, not seen
 
   const marquer = i => {
     at = i;
@@ -241,20 +242,21 @@ function champGens() {
     input.removeAttribute('aria-activedescendant');
   };
 
-  const poser = ids => {
+  const poser = (ids, fait) => {
     S.choix = ids;
     garderVue();
     suivreGens();
     dessinerPrs();
+    dit.textContent = `${fait}. ${s(document.querySelectorAll('.pr').length, 'PR')} in the list.`;
   };
   const choisir = id => {
     input.value = '';
     fermer();
-    poser([...S.choix, id]);
+    poser([...S.choix, id], `${nomDe(id)} added`);
   };
   const retirer = id => {
     input.focus();
-    poser(S.choix.filter(x => x !== id));
+    poser(S.choix.filter(x => x !== id), `${nomDe(id)} removed`);
   };
 
   const touche = e => {
@@ -286,7 +288,7 @@ function champGens() {
     if (!box.hidden) montrer(list[at]?.id);
   };
   suivreGens();
-  return [h('div', {class: 'choisir'}, input, box), chips];
+  return [h('div', {class: 'choisir'}, input, box, dit), chips];
 }
 
 function dessinerListe() {
