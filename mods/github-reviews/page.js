@@ -54,6 +54,13 @@ function confirmer(text, sure, action, props) {
   return b;
 }
 
+/** Redraws a box, and gives the focus back to the element with the same `data-cle`. */
+function redessiner(box, ...kids) {
+  const key = box.contains(document.activeElement) && document.activeElement.dataset.cle;
+  box.replaceChildren(...kids);
+  if (key) [...box.querySelectorAll('[data-cle]')].find(e => e.dataset.cle === key)?.focus({preventScroll: true});
+}
+
 let fade;
 function dire(text, bad) {
   const el = $('annonce');
@@ -149,7 +156,7 @@ function groupe(name, list) {
     if (e.target.open) S.replies.delete(name);
     else S.replies.add(name);
     garderVue();
-  }}, h('summary', null, h('werk-icon', {name: 'chevron-right', size: '14'}), h('span', {class: 'grow'}, name), h('span', null, String(list.length))), list.map(carte));
+  }}, h('summary', {'data-cle': name}, h('werk-icon', {name: 'chevron-right', size: '14'}), h('span', {class: 'grow'}, name), h('span', null, String(list.length))), list.map(carte));
 }
 
 function dessinerPrs() {
@@ -165,7 +172,7 @@ function dessinerPrs() {
   }
   const box = document.querySelector('.prs');
   const top = box.scrollTop;
-  box.replaceChildren(
+  redessiner(box,
     ...(S.erreur ? [h('div', {class: 'note erreur'}, S.erreur)] : []),
     ...[...groups].filter(([, l]) => l.length).map(([name, l]) => groupe(name, l)),
     ...(kept.length ? [] : [h('div', {class: 'werk-empty'}, S.chargement ? 'Loading from GitHub…' : S.prs.length ? 'No matching reviews.' : 'No reviews for now.')]),
@@ -186,7 +193,7 @@ async function chargerGens(p) {
     S.gens = {...S.gens, erreurs: [e.message], lecture: false};
   }
   suivreGens();
-  dessinerPrs();
+  if (S.choix.length) dessinerPrs(); // without a choice, the squads change nothing in the list
 }
 
 /** The field that suggests squads and people, then the chosen ones, each with a button to remove it. */
@@ -275,7 +282,7 @@ function champGens() {
   });
 
   suivreGens = () => {
-    chips.replaceChildren(...S.choix.map(id => h('span', {class: 'werk-badge', title: id}, h('span', null, nomDe(id)), h('button', {type: 'button', 'aria-label': `Remove ${nomDe(id)}`, onclick: () => retirer(id)}, h('werk-icon', {name: 'x', size: '12'})))));
+    redessiner(chips, ...S.choix.map(id => h('span', {class: 'werk-badge', title: id}, h('span', null, nomDe(id)), h('button', {type: 'button', 'data-cle': id, 'aria-label': `Remove ${nomDe(id)}`, onclick: () => retirer(id)}, h('werk-icon', {name: 'x', size: '12'})))));
     if (!box.hidden) montrer(list[at]?.id);
   };
   suivreGens();
