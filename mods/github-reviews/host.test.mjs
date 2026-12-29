@@ -19,14 +19,14 @@ function ecrire(path, content, mode) {
 // The fake `gh` keeps each question, and gives the first reply whose `si` words are all in it, once its `apres` file is there.
 ecrire('.local/bin/gh', `#!${process.execPath}
 const fs = require('node:fs');
-let question = '';
+let question = process.argv.slice(2).join(' ') + ' ';
 process.stdin.on('data', d => (question += d)).on('end', () => {
   fs.appendFileSync(${JSON.stringify(join(home, 'gh.log'))}, question + '\\n');
   const replies = JSON.parse(fs.readFileSync(${JSON.stringify(join(home, 'gh.json'))}, 'utf8'));
   const found = replies.find(r => r.si.every(w => question.includes(w)));
   const repondre = () => {
     if (found?.apres && !fs.existsSync(found.apres)) return setTimeout(repondre, 10);
-    process.stdout.write(JSON.stringify(found ? {data: found.data, errors: found.errors} : {errors: [{message: 'No reply for ' + question}]}));
+    process.stdout.write(JSON.stringify(found?.brut ?? {data: found?.data, errors: found ? found.errors : [{message: 'No reply for ' + question}]}));
   };
   repondre();
 });
@@ -321,13 +321,40 @@ test('when GitHub gives no organization, the filter says why and the list still 
   assert.equal((await app.rpc.liste({})).prs.length, 1);
 });
 
+test('a file marked as viewed stays marked after a send, until it is unmarked', async () => {
+  github(...envoi('COMMENT'), RECHERCHE);
+  const app = demarrer();
+  const p = {repo: 'acme/app', number: 2};
+  const vus = async () => (await app.rpc.pr(p)).vus;
+  assert.deepEqual(await vus(), {});
+  await app.rpc.vu({...p, path: 'src/a.ts', sha: 'abc'});
+  await app.rpc.vu({...p, path: 'src/b.ts', sha: 'def'});
+  assert.ok((await envoyer(app, 'COMMENT')).envoyee);
+  assert.deepEqual(await vus(), {'src/a.ts': 'abc', 'src/b.ts': 'def'});
+  await app.rpc.vu({...p, path: 'src/a.ts', sha: null});
+  assert.deepEqual(await vus(), {'src/b.ts': 'def'});
+});
+
+test('the files come with the version of their content', async () => {
+  github({si: ['repos/acme/app/pulls/2/files', 'page=1'], brut: [{filename: 'src/a.ts', sha: 'abc', status: 'modified', additions: 1, deletions: 0, patch: '@@ -1 +1,2 @@\n a\n+b'}]});
+  const {ok, erreur, fichiers} = await demarrer().rpc.fichiers({repo: 'acme/app', number: 2, page: 1});
+  assert.ok(ok, erreur);
+  assert.deepEqual(fichiers.map(f => [f.path, f.sha]), [['src/a.ts', 'abc']]);
+});
+
+test('the checks are asked with their workflow and their times', async () => {
+  github({si: ['pullRequest(number:$num)', 'startedAt completedAt', 'workflowRun{workflow{name}}'], data: {repository: {pullRequest: {...pr(2), id: 'PR_2', state: 'OPEN'}}}});
+  const {ok, erreur} = await demarrer().rpc.pr({repo: 'acme/app', number: 2});
+  assert.ok(ok, erreur);
+});
+
 test('the frames of the page get an address without its query, which holds the key of the page', () => {
   assert.match(readFileSync(new URL('./page.html', import.meta.url), 'utf8'), /<base href="\.\/">/);
 });
 
 test('the view comes back as it was left, with the chosen squads and people', async () => {
   const {rpc} = demarrer();
-  const vue = {filtre: 'encours', groupe: 'depot', replies: ['acme/app'], choix: ['acme/squad-data', 'bo']};
+  const vue = {filtre: 'encours', groupe: 'depot', replies: ['acme/app'], choix: ['acme/squad-data', 'bo'], deux: true};
   await rpc.vue(vue);
   assert.deepEqual((await rpc.liste({cache: true})).vue, vue);
 });
