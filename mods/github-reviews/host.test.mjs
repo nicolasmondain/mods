@@ -481,3 +481,95 @@ test('the view comes back as it was left, with the chosen squads and people', as
     assert.deepEqual((await rpc.liste({cache: true})).vue, {...vue, deux});
   }
 });
+
+const PR_2 = {repo: 'acme/app', number: 2};
+const CLE_SORTIE = 'sortie:acme/app#2';
+/** The PRs of a list that I removed. */
+const sorties = async lecture => (await lecture).prs.filter(p => p.sortie).map(p => p.number);
+
+test('a removed PR is flagged in the list of GitHub and in the saved one, and still is after a restart', async () => {
+  github(ouverte(2), RECHERCHE);
+  const app = demarrer();
+  assert.deepEqual((await app.rpc.liste({})).prs.map(p => p.sortie), [false, false]);
+  assert.equal((await app.rpc.pr(PR_2)).sortie, false);
+  assert.deepEqual(await app.rpc.sortir({...PR_2, sortie: true}), {ok: true});
+  for (const {rpc} of [app, demarrer(app.store)]) {
+    assert.deepEqual((await rpc.liste({cache: true})).prs.map(p => [p.number, p.sortie]), [[3, false], [2, true]]);
+    assert.deepEqual((await rpc.liste({})).prs.map(p => [p.number, p.sortie]), [[3, false], [2, true]]);
+    assert.equal((await rpc.pr(PR_2)).sortie, true);
+  }
+});
+
+test('a removed PR stays removed when its review is requested again after a send', async t => {
+  github(...envoi('COMMENT'), RECHERCHE);
+  const app = demarrer();
+  const parti = Date.now();
+  t.mock.timers.enable({apis: ['Date'], now: parti});
+  await app.rpc.sortir({...PR_2, sortie: true});
+  assert.ok((await envoyer(app, 'COMMENT')).envoyee);
+  t.mock.timers.setTime(parti + 61_000);
+  const lu = await app.rpc.liste({});
+  assert.deepEqual([await numeros(lu), await sorties(lu)], [[3, 2], [2]]);
+});
+
+test('a removed PR stays removed with a new commit and a new analysis', async () => {
+  const liste = head => ({si: ['search('], data: {req: {nodes: [{...pr(22), headRefOid: head}]}, mine: {nodes: []}}});
+  github(liste('abc'));
+  const {rpc} = demarrer();
+  await rpc.liste({});
+  await rpc.sortir({repo: 'acme/app', number: 22, sortie: true});
+  github(liste('def'));
+  analyse(22, {body: 'Looks good to me.'});
+  const [lue] = (await rpc.liste({})).prs;
+  assert.deepEqual([lue.sortie, lue.status, lue.analyseAJour], [true, 'encours', false]);
+});
+
+test('a PR removed while the list is being read comes back flagged', async () => {
+  const sortiePendant = join(home, 'sortie-pendant');
+  github({...RECHERCHE, apres: sortiePendant});
+  const {rpc} = demarrer();
+  const lecture = rpc.liste({});
+  await rpc.sortir({...PR_2, sortie: true});
+  writeFileSync(sortiePendant, '');
+  assert.deepEqual(await sorties(lecture), [2]);
+});
+
+test('a PR put back is no longer flagged, and its removal is deleted', async () => {
+  github(RECHERCHE);
+  const {rpc, store} = demarrer();
+  await rpc.liste({});
+  await rpc.sortir({...PR_2, sortie: true});
+  assert.ok(store.has(CLE_SORTIE));
+  assert.deepEqual(await rpc.sortir({...PR_2, sortie: false}), {ok: true});
+  assert.deepEqual(await sorties(rpc.liste({cache: true})), []);
+  assert.deepEqual(await sorties(rpc.liste({})), []);
+  assert.equal(store.has(CLE_SORTIE), false);
+});
+
+test('a removal is still there after 59 days, and goes after 60', async () => {
+  const {rpc, store} = demarrer();
+  await rpc.sortir({...PR_2, sortie: true});
+  assert.equal(typeof store.get(CLE_SORTIE).at, 'number');
+  const reste = jours => {
+    store.set(CLE_SORTIE, {at: Date.now() - jours * 86_400_000});
+    demarrer(store);
+    return store.has(CLE_SORTIE);
+  };
+  assert.deepEqual([reste(59), reste(61)], [true, false]);
+});
+
+test('an unknown PR is not removed', async () => {
+  const {rpc, store} = demarrer();
+  for (const cible of [{repo: 'acme', number: 2}, {repo: 'acme/app', number: 0}])
+    assert.deepEqual(await rpc.sortir({...cible, sortie: true}), {ok: false, erreur: 'Unknown PR.'});
+  assert.equal(store.size, 0);
+});
+
+test('removing a PR and putting it back ask GitHub nothing', async () => {
+  github(RECHERCHE);
+  const {rpc} = demarrer();
+  await rpc.liste({});
+  const avant = questions('');
+  for (const sortie of [true, false]) assert.ok((await rpc.sortir({...PR_2, sortie})).ok);
+  assert.equal(questions(''), avant);
+});
