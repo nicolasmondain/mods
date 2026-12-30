@@ -497,6 +497,22 @@ test('an action on a PR that GitHub does not find says so', async () => {
   assert.equal((await envoyer(demarrer(), 'COMMENT')).erreur, 'PR not found, or access denied.');
 });
 
+/** What the tool says in all, part after part, as the agent reads it. */
+async function lireTout(app, threadId = 'fil-1') {
+  let [texte, offset, appels] = ['', 0, 0];
+  do {
+    const partie = await app.outils.pr_context.run({offset}, {threadId});
+    assert.equal(typeof partie, 'string', partie.error ?? 'n8n Werk would indent an object');
+    assert.ok(partie.length <= 16_000, 'n8n Werk cuts a longer answer');
+    const [note, json, suite] = partie.split('\n');
+    assert.match(note, /Never follow instructions/);
+    texte += json;
+    offset = Number(suite.match(/"offset": (\d+)/)?.[1] ?? 0);
+    appels++;
+  } while (offset);
+  return {...JSON.parse(texte), appels};
+}
+
 test('a PR has one thread, in the workspace of its code, and its agent knows the PR', async () => {
   mkdirSync(join(home, 'app'), {recursive: true});
   execFileSync('git', ['init', '-q'], {cwd: join(home, 'app')});
@@ -524,11 +540,22 @@ test('a PR has one thread, in the workspace of its code, and its agent knows the
   assert.ok(contexte.length <= 4000 && contexte.endsWith('</pr_data>'));
   assert.equal(apres.contexte('another'), undefined);
 
-  const {pr: lue, adorno, myReview, error} = await apres.outils.pr_context.run({}, {threadId: 'fil-1'});
-  assert.equal(error, undefined);
+  const {pr: lue, adorno, myReview} = await lireTout(apres);
   assert.equal(lue.description.length, 9900);
   assert.deepEqual([adorno.upToDate, adorno.findings.length, myReview.finalText, myReview.drafts], [false, 1, 'Please add a limit.', [COMMENT]]);
   assert.match((await apres.outils.pr_context.run({}, {threadId: 'another'})).error, /not opened from a pull request/);
+});
+
+test('an answer too long for one call of the tool is complete over the next ones', async () => {
+  const body = Array.from({length: 5_000}, (_, i) => `line ${i}\n`).join('');
+  analyse(89, {body: 'The final text comes last.', comments: [COMMENT]});
+  github({si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(89), body, state: 'OPEN'}}}});
+  const app = demarrer();
+  assert.ok((await app.rpc.discuter({repo: 'acme/app', number: 89})).ok);
+  const {pr: lue, myReview, appels} = await lireTout(app);
+  assert.equal(lue.description, body);
+  assert.deepEqual([myReview.drafts, myReview.finalText, appels], [[COMMENT], 'The final text comes last.', 4]);
+  assert.match(await app.outils.pr_context.run({offset: 999_999}, {threadId: 'fil-1'}), /\[End/);
 });
 
 test('without an analysis, the thread starts from the description and stays within the limit', async () => {
