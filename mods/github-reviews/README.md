@@ -19,6 +19,8 @@ Open **GitHub: reviews (given)** in the left rail and pick a PR.
 - **Draft to send**: a review is ready for you to check and send. It is a pending review on GitHub, or one that Adorno prepared on this computer since your last review.
 - **To review**: your review is requested and nothing is prepared yet.
 
+To take a PR out of the list, open it and press **Remove from list**. To find it again, choose **Removed** in the status dropdown, open it and press **Put back in list**. **Removed** shows only the removed PRs that would otherwise still be in the list.
+
 To see only some authors, type in **Squad or person**. It suggests the teams and members of your GitHub organizations, and the other authors in the list. A squad keeps the PRs written by its members. You can choose several, and your choices are still there next time.
 
 Each PR has three tabs:
@@ -44,6 +46,8 @@ Pending comments stay visible to you alone until you send the review. **Editing 
 - It works with github.com only.
 - The list reads up to 60 requested PRs and 60 reviewed PRs.
 - A PR you just reviewed stays out of the list for a minute, even if your review is requested again.
+- A removed PR stays out of the list until you put it back, even if your review is requested again. It still counts in the 60 PRs read.
+- Removing a PR changes nothing on GitHub: your review request and your pending review stay there.
 - Squads and people are read once a day, or when you press **Refresh**. If GitHub refuses an organization, the reason shows under the suggestions.
 - The analysis skips part of very large diffs, and says so.
 - When Adorno analyzes a PR again, its new comments replace the drafts. What you typed in a draft without adding it is dropped, unless the new analysis has that same draft.
@@ -55,7 +59,7 @@ Pending comments stay visible to you alone until you send the review. **Editing 
 - `ui.slots`: show the page.
 - `network`: load the images of a PR from GitHub.
 
-The mod also runs `gh` and `claude` on your computer, and reads `~/.adorno` if it exists. It keeps the names, logins and teams of the members of your organizations in its own storage, on your computer, with the files you marked as viewed. The analysis sends the PR's title, description and diff to Claude through your Claude Code account, and uses its quota or credit. Check that you may do this with private code.
+The mod also runs `gh` and `claude` on your computer, and reads `~/.adorno` if it exists. It keeps the names, logins and teams of the members of your organizations in its own storage, on your computer, with the files you marked as viewed and the PRs you removed from the list. The analysis sends the PR's title, description and diff to Claude through your Claude Code account, and uses its quota or credit. Check that you may do this with private code.
 
 ## Tests
 
