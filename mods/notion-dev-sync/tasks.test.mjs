@@ -1076,7 +1076,7 @@ test('a link shown in code is found, whatever GitHub puts around or inside it', 
 test('an open PR holds its ticket however its link is written', async t => {
   const werk = await startMerging(t);
   const url = `https://www.notion.so/${idOf(1)}`;
-  const bodies = [`<span>${url}</span>text`, `&lt;${url}&gt;`, `&quot;${url}&quot;`, `${url}&nbsp;text`, `https://www.notion.so/${dashed(1).toUpperCase()}`, `<!-- ${url} -->`];
+  const bodies = [`<span>${url}</span>text`, `&lt;${url}&gt;`, `&quot;${url}&quot;`, `${url}&nbsp;text`, `https://www.notion.so/${dashed(1).toUpperCase()}`, `<!-- ${url} -->`, `https://www.notion.so/x?p=${dashed(1).replaceAll('-', '%2D')}`];
   for (const [i, body] of bodies.entries()) {
     github({merged: [pr(1, link(1))], open: [pr(2, body)]});
     await checkAt(t, werk, 5 + i);

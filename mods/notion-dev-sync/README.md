@@ -50,7 +50,7 @@ That tool can also change the text of a page. The limit to one property is an in
 What to expect:
 
 - Only your own PRs count, once merged into the default branch, and only those merged after you added the repo. A repo that was renamed counts as a new one once you correct its name.
-- A task waits while another PR that links to it is open, by anyone, draft or not, in any repo of the list.
+- A task waits while another PR that has its link or its ID is open, by anyone, draft or not, in any repo of the list.
 - A task that is closed, or has a status of `leaveAlone`, is never changed. A task you move by hand afterwards stays where you put it.
 - A PR that links to several tasks updates each one. A link put there only for context counts too. A PR that links to more than 20 pages is ignored.
 - If the status has not changed after 15 minutes, the page names the task, and the mod asks again: 4 times in all.
