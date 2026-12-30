@@ -485,9 +485,9 @@ function aller(k) {
   box.scrollTop = Math.min(y, box.querySelector('.entete').offsetHeight);
 }
 
-/** The tabs, then the button of the "Review changes" window: both stay on screen, wherever the reader is. */
+/** The tabs. They stay on screen, wherever the reader is. */
 function barreOnglets() {
-  const {pr, review} = S.d;
+  const {review} = S.d;
   const tabs = {pr: ['PR'], analyse: ['Analysis'], commentaires: ['Comments', review.comments.length + review.brouillons.length]};
   const fleches = e => {
     const step = {ArrowRight: 1, ArrowLeft: -1}[e.key];
@@ -497,8 +497,7 @@ function barreOnglets() {
     document.querySelector('.onglet[aria-selected=true]').focus();
   };
   return h('div', {class: 'onglets'},
-    h('div', {role: 'tablist', 'aria-label': 'Pull request', onkeydown: fleches}, Object.entries(tabs).map(([k, [name, n]]) => h('button', {type: 'button', class: 'onglet', role: 'tab', id: `onglet-${k}`, 'data-onglet': k, 'data-cle': `onglet-${k}`, tabindex: S.onglet === k ? '0' : '-1', 'aria-selected': String(S.onglet === k), onclick: () => aller(k)}, name, compte(n)))),
-    pr.state === 'OPEN' && h('div', {class: 'revue', onkeydown: touchesRevue, onfocusout: quitterRevue}, revue()));
+    h('div', {role: 'tablist', 'aria-label': 'Pull request', onkeydown: fleches}, Object.entries(tabs).map(([k, [name, n]]) => h('button', {type: 'button', class: 'onglet', role: 'tab', id: `onglet-${k}`, 'data-onglet': k, 'data-cle': `onglet-${k}`, tabindex: S.onglet === k ? '0' : '-1', 'aria-selected': String(S.onglet === k), onclick: () => aller(k)}, name, compte(n)))));
 }
 
 /** How my review was requested, in full. Hidden without a request: the squads can still change it. */
@@ -518,6 +517,7 @@ function dessiner(garde = false) {
     h('div', {class: 'entete'},
       h('div', {class: 'row'}, h('span', {class: `etat ${ton}`}, icone(glyph, 11), etat), h('span', {class: 'grow'}),
         h('button', {type: 'button', class: 'action', title: 'Talk about this PR with an agent that already knows it', 'data-cle': 'discuter', 'aria-disabled': String(!!S.discute), onclick: discuter}, icone('message-square', 11), S.discute ? 'Opening…' : S.d.fil ? 'Continue the thread' : 'Ask an agent'),
+        pr.state === 'OPEN' && h('div', {class: 'revue', onkeydown: touchesRevue, onfocusout: quitterRevue}, revue()),
         h('a', {class: 'action', href: pr.url, 'data-cle': 'github'}, 'GitHub', icone('external-link', 11)),
         h('button', {type: 'button', class: 'action', title: 'Reload', 'aria-label': 'Reload', 'data-cle': 'recharger', disabled: S.occupe, onclick: () => ouvrir(cible())}, icone('refresh-cw', 12))),
       h('h2', {tabindex: '-1'}, pr.title),
@@ -981,12 +981,11 @@ function fenetre(ouverte, focus = true) {
   else if (focus && !viser($('detail'), S.retour)) viser(box, 'revue');
 }
 
-/** The button, filled once there is something to send, then the window when it is open. */
+/** The button, then the window when it is open. */
 function revue() {
-  const {review} = S.d;
-  const n = review.comments.length;
+  const n = S.d.review.comments.length;
   return [
-    bouton([h('span', null, 'Review', h('span', {class: 'large'}, ' changes')), n > 0 && h('span', {class: 'nombre'}, String(n)), icone('chevron-down', 14)], () => fenetre(!S.fenetre), {style: `werk-btn-sm ${n || review.final.trim() ? 'werk-btn-primary' : 'werk-btn-ghost'}`, disabled: false, 'aria-haspopup': 'dialog', 'aria-expanded': String(S.fenetre), 'data-cle': 'revue'}),
+    h('button', {type: 'button', class: 'werk-btn werk-btn-primary principale', 'aria-haspopup': 'dialog', 'aria-expanded': String(S.fenetre), 'data-cle': 'revue', onclick: () => fenetre(!S.fenetre)}, h('span', null, 'Review', h('span', {class: 'large'}, ' changes')), n > 0 && h('span', {class: 'nombre'}, String(n)), icone('chevron-down', 12)),
     S.fenetre && panneau(),
   ].filter(Boolean);
 }

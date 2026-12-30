@@ -31,7 +31,7 @@ Each PR has three tabs:
 
 **Ask an agent**, at the top of the PR, opens a thread whose agent already knows why the PR exists, how it works and its risks, from the analyses that exist. It can also read the full description, all the findings and your draft comments, and it gets the diff with `gh`. Each PR keeps its thread: the button becomes **Continue the thread**. The thread opens in the workspace that has a clone of the repo, or in the last one you used.
 
-**Review changes**, on the right of the tabs, opens the window that sends the review: the decision (comment, approve or request changes), the comments that go out, the final text, and what still prevents the send. **Post to GitHub** sends it right away, and so does `⌘↵` (`Ctrl ↵` outside macOS).
+**Review changes**, at the top right of the PR, opens the window that sends the review: the decision (comment, approve or request changes), the comments that go out, the final text, and what still prevents the send. **Post to GitHub** sends it right away, and so does `⌘↵` (`Ctrl ↵` outside macOS).
 
 ## Review rules
 
