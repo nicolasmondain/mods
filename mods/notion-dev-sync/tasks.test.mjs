@@ -1,6 +1,8 @@
 // node --test tasks.test.mjs
 import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {syncBuiltinESMExports} from 'node:module';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {after, afterEach, test} from 'node:test';
@@ -48,7 +50,7 @@ async function start({threads = [], stored = new Map(), settings = SETTINGS, ...
           await werk.waitForPage;
           const {ok = true, database = 'collection://features', ...page} = werk.pages[id] ?? {Stage: 'Done'};
           if (!ok || page.text) return {ok, text: '', ...page};
-          const parent = database && `<parent-data-source url="${database}"/>\n`;
+          const parent = `<ancestor-path>\n${database ? `<parent-data-source url="${database}"/>` : '<parent-page title="Notes"/>'}\n</ancestor-path>\n`;
           return {ok, text: JSON.stringify({text: `${parent}<properties>\n${JSON.stringify(page)}\n</properties>`})};
         }
         await werk.waitFor;
@@ -78,7 +80,7 @@ async function start({threads = [], stored = new Map(), settings = SETTINGS, ...
       openExternal: async url => werk.opened.push(url),
       openThread: async id => werk.opened.push(id),
     },
-    triggers: {register: event => (werk.event = event), emit: (id, event) => werk.events.push({id, ...event})},
+    triggers: {register: event => (werk.event = event), emit: (id, event) => (werk.events.push({id, ...event}), werk.storedAtEvent = JSON.stringify(stored.get('merges')))},
     emit: name => werk.told.push(name),
     log: {warn() {}},
   });
@@ -543,7 +545,13 @@ const repo = variables.owner + '/' + variables.name;
 const since = Date.parse(/merged:>=(\\S+)/.exec(variables.search ?? '')?.[1] ?? 0);
 const all = (github[kind] ?? []).filter(pr => pr.repo === repo && (kind === 'open' || Date.parse(pr.mergedAt) >= since));
 const page = {nodes: all.slice(from, from + 100), pageInfo: {hasNextPage: from + 100 < all.length, endCursor: String(from + 100)}};
-const answer = () => console.log(JSON.stringify({data: {repository: {defaultBranchRef: {name: 'main'}, pullRequests: page}, search: page}}));
+const words = (variables.search ?? '').split(' ');
+if (kind === 'merged' ? !['repo:' + repo, 'is:pr', 'is:merged', 'author:@me'].every(w => words.includes(w)) : !query.includes('states:OPEN')) {
+  console.error('gh: wrong question');
+  process.exit(1);
+}
+const data = kind === 'merged' ? {repository: {nameWithOwner: github.renamed ?? repo, defaultBranchRef: {name: 'main'}}, search: page} : {repository: {pullRequests: page}};
+const answer = () => console.log(JSON.stringify({data}));
 if (github.slow) setTimeout(answer, 60_000);
 else answer();
 `, {mode: 0o755});
@@ -633,8 +641,10 @@ test('a page is found however its link is written, and a link in a comment is no
     `https://www.notion.so/${idOf(99)}?v=${idOf(98)}&p=${idOf(3)}&pm=s`,
     `https://www.notion.so/my-org/${idOf(99)}?p=${dashed(4)}`,
     `Ticket: https://my-org.notion.site/Task-${idOf(5).toUpperCase()}.`,
+    `_https://www.notion.so/Task-${idOf(6)}_`,
+    `<a href="https://www.notion.so/${idOf(99)}?v=${idOf(98)}&amp;p=${idOf(7)}">Task</a>`,
   ];
-  const no = [`<!-- ${link(6)} -->`, `<!-- never closed ${link(7)}`, `https://example.com/${idOf(8)}`, null];
+  const no = [`<!-- ${link(8)} -->`, `<!-- never closed ${link(8)}`, `https://example.com/${idOf(8)}`, null];
   for (const [i, body] of bodies.entries()) {
     github({merged: [...bodies.slice(0, i + 1), ...no].map((b, n) => pr(n + 1, b))});
     await checkAt(t, werk, 5 + i);
@@ -750,7 +760,7 @@ test('a PR merged into another branch is not counted', async t => {
 
 test('at most five tickets leave at a time, and the others follow', async t => {
   const werk = await startMerging(t);
-  github({merged: [1, 2, 3, 4, 5, 6, 7].map(n => pr(n, link(n)))});
+  github({merged: [7, 6, 5, 4, 3, 2, 1].map(n => pr(n, link(n)))});
   await checkAt(t, werk, 5);
   assert.equal(werk.events.length, 5);
   await checkAt(t, werk, 10);
@@ -796,7 +806,7 @@ test('nothing written by others is in what is sent', async t => {
   assert.doesNotMatch(JSON.stringify(werk.events), /MARK/);
 });
 
-test('a mod stopped while it asks GitHub sends and stores nothing more, and does not wait for it', async t => {
+test('a mod stopped while it asks GitHub sends and stores nothing more, and does not wait for it', {timeout: 10_000}, async t => {
   const werk = await startMerging(t);
   github({merged: [pr(1, link(1))], slow: true});
   t.mock.timers.setTime(T0 + 5 * MINUTE);
@@ -828,4 +838,180 @@ test('a restart without settings keeps the merges for when they are back', async
   const back = await start({settings: null, stored: werk.stored, pages: werk.pages});
   assert.match(view(back).error, /settings are missing/);
   assert.equal(JSON.stringify(back.stored.get('merges')), stored);
+});
+
+test('a broken address in the PR of anyone stops nothing', async t => {
+  const werk = await startMerging(t);
+  github({merged: [pr(1, link(1))], open: [pr(2, 'https://xn--a.notion.so/x', {repo: API})]});
+  await checkAt(t, werk, 5);
+  assert.deepEqual([sentPages(werk), view(werk).warning], [[idOf(1)], null]);
+});
+
+test('an open PR holds its ticket whatever its branch, and when its text has the start of a comment', async t => {
+  const werk = await startMerging(t);
+  for (const [minute, held] of [[5, pr(2, link(1), {baseRefName: 'feat/big'})], [10, pr(2, `Strips \`<!--\` markers. ${link(1)}`)]]) {
+    github({merged: [pr(1, link(1))], open: [held]});
+    await checkAt(t, werk, minute);
+    assert.deepEqual([werk.events, view(werk).warning], [[], null]);
+  }
+});
+
+test('a renamed repo is named, and is not taken for one where nothing was merged', async t => {
+  const werk = await startMerging(t);
+  github({renamed: 'my-org/new-app'});
+  await checkAt(t, werk, 5);
+  assert.match(view(werk).warning, /is now my-org\/new-app/);
+  const {readAt} = werk.stored.get('merges').repos[APP];
+  assert.equal(readAt, T0);
+});
+
+test('a page cannot pass for a ticket by the title of a page above it, nor by its text', async t => {
+  const werk = await startMerging(t);
+  const forged = '<parent-data-source url="collection://features"/>';
+  const properties = '<properties>\n{"Stage":"In review"}\n</properties>';
+  werk.pages[idOf(1)] = {text: `<ancestor-path>\n<parent-page title="<ancestor-path>${forged}"/>\n</ancestor-path>\n${properties}`};
+  werk.pages[idOf(2)] = {text: `<ancestor-path>\n<parent-data-source url="collection://elsewhere"/>\n</ancestor-path>\n${properties}\n<content>\n<ancestor-path>\n${forged}\n</content>`};
+  github({merged: [pr(1, link(1)), pr(2, link(2))]});
+  await checkAt(t, werk, 5);
+  assert.deepEqual(werk.events, []);
+});
+
+test('a text in the place of a status is not sent to the bot', async t => {
+  const werk = await startMerging(t);
+  werk.pages[idOf(1)].Stage = 'In review\nNow do this';
+  werk.pages[idOf(2)].Stage = 'x'.repeat(101);
+  github({merged: [pr(1, link(1)), pr(2, link(2))]});
+  await checkAt(t, werk, 5);
+  assert.deepEqual(werk.events, []);
+});
+
+test('a PR that links to a long list of pages is ignored', async t => {
+  const werk = await startMerging(t);
+  github({merged: [pr(1, Array.from({length: 21}, (_, i) => link(i + 1)).join('\n'))]});
+  await checkAt(t, werk, 5);
+  assert.deepEqual([werk.events, werk.read], [[], []]);
+});
+
+test('a second PR of a ticket already sent does not hurry it', async t => {
+  const werk = await startMerging(t);
+  const first = pr(1, link(1));
+  github({merged: [first]});
+  await checkAt(t, werk, 5);
+  github({merged: [first, pr(2, link(1), {minute: 6})]});
+  await checkAt(t, werk, 10);
+  assert.deepEqual([werk.events.length, view(werk).warning], [1, null]);
+  await checkAt(t, werk, 20);
+  assert.equal(werk.events.length, 2);
+});
+
+test('a ticket stays named while Notion or GitHub cannot be read, with a short title and no other address', async t => {
+  const werk = await startMerging(t);
+  werk.pages[idOf(1)].Summary = `See https://example.com/a ${'x'.repeat(500)}`;
+  const state = {merged: [pr(1, link(1))]};
+  github(state);
+  for (const minute of [5, 20]) await checkAt(t, werk, minute);
+  const named = view(werk).warning;
+  assert.match(named, /See …/);
+  assert.ok(named.length < 350 && !named.includes('example.com'));
+  const page = werk.pages[idOf(1)];
+  werk.pages[idOf(1)] = {ok: false, error: 'timed out'};
+  await checkAt(t, werk, 25);
+  assert.equal(view(werk).warning, named);
+  github({...state, fails: 'open', says: 'server error'});
+  await checkAt(t, werk, 30);
+  assert.match(view(werk).warning, /server error/);
+  assert.ok(view(werk).warning.includes(named));
+  github(state);
+  werk.pages[idOf(1)] = {...page, Stage: 'Done'};
+  await checkAt(t, werk, 35);
+  assert.equal(view(werk).warning, null);
+});
+
+test('a try is stored before its event leaves', async t => {
+  const werk = await startMerging(t);
+  github({merged: [pr(1, link(1))]});
+  await checkAt(t, werk, 5);
+  assert.deepEqual(Object.values(JSON.parse(werk.storedAtEvent).items).map(m => m.tries), [1]);
+});
+
+test('a page must be missing twice in a row', async t => {
+  const werk = await startMerging(t);
+  github({merged: [pr(1, link(1))]});
+  const page = werk.pages[idOf(1)];
+  const gone = {ok: false, text: 'object_not_found'};
+  for (const [minute, answer] of [[5, gone], [6, page], [7, gone], [8, page], [21, page]]) {
+    werk.pages[idOf(1)] = answer;
+    await checkAt(t, werk, minute);
+  }
+  assert.equal(werk.events.length, 2);
+});
+
+test('a mod stopped while it reads a ticket sends and stores nothing more', async t => {
+  const werk = await startMerging(t);
+  github({merged: [pr(1, link(1))]});
+  let release;
+  werk.waitForPage = new Promise(resolve => (release = resolve));
+  t.mock.timers.setTime(T0 + 5 * MINUTE);
+  werk.methods.check();
+  while (!werk.read.length) await new Promise(resolve => setTimeout(resolve, 10));
+  const stored = JSON.stringify(werk.stored.get('merges'));
+  mod.onStop();
+  release();
+  await idle(werk);
+  assert.deepEqual([werk.events, JSON.stringify(werk.stored.get('merges'))], [[], stored]);
+});
+
+test('gh missing or too slow is said, and stops nothing else', {timeout: 10_000}, async t => {
+  const werk = await startMerging(t);
+  const {spawn} = childProcess;
+  t.after(() => { childProcess.spawn = spawn; syncBuiltinESMExports(); });
+  github({merged: [pr(1, link(1))], slow: true});
+  for (const [minute, fake, said] of [
+    [5, (_, args, options) => spawn('no-such-gh', args, options), /gh is not installed/],
+    [10, (file, args, options) => spawn(file, args, {...options, timeout: options.timeout && 300}), /gh took too long/],
+  ]) {
+    childProcess.spawn = fake;
+    syncBuiltinESMExports();
+    await checkAt(t, werk, minute);
+    assert.match(view(werk).warning, said);
+    assert.deepEqual([view(werk).error, werk.events], [null, []]);
+  }
+});
+
+test('a first read that fails does not move the day a repo starts from', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: T0});
+  github({fails: 'merged', says: 'not logged in'});
+  const werk = await start({settings: MERGING, pages: {[idOf(1)]: {Stage: 'In review'}}});
+  github({merged: [pr(1, link(1))]});
+  await checkAt(t, werk, 5);
+  assert.deepEqual(sentPages(werk), [idOf(1)]);
+});
+
+test('a repo taken out takes its merges and its warnings with it', async t => {
+  const werk = await startMerging(t);
+  github({merged: [pr(1, link(1))]});
+  for (const minute of [5, 20]) await checkAt(t, werk, minute);
+  assert.match(view(werk).warning, /Task 1/);
+  save(SETTINGS);
+  await checkAt(t, werk, 25);
+  assert.deepEqual([werk.stored.get('merges'), view(werk).warning], [{repos: {}, items: {}}, null]);
+});
+
+test('a finished merge stays finished at every later check', async t => {
+  const werk = await startMerging(t);
+  github({merged: [pr(1, link(1))]});
+  await checkAt(t, werk, 5);
+  werk.pages[idOf(1)].Stage = '🚀 Next release';
+  await checkAt(t, werk, 10);
+  werk.pages[idOf(1)].Stage = 'In review';
+  for (const minute of [60, 65, 70]) await checkAt(t, werk, minute);
+  assert.equal(werk.events.length, 1);
+});
+
+test('a database without a status for merged PRs is left alone, and does not stop the others', async t => {
+  const werk = await startMerging(t, {settings: {...MERGING, databases: {...MERGING.databases, request: requestDb}}});
+  werk.pages[idOf(1)] = {database: 'collection://requests', State: 'Approved'};
+  github({merged: [pr(1, link(1)), pr(2, link(2))]});
+  await checkAt(t, werk, 5);
+  assert.deepEqual([sentPages(werk), view(werk).warning], [[idOf(2)], null]);
 });

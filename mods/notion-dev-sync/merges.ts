@@ -18,32 +18,40 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 /** The time to wait after each try. There is one try more than there are waits. */
 const WAITS = [15 * MINUTE, 60 * MINUTE, 240 * MINUTE];
+/** A PR that links to more pages is a list, not the work of a task. */
+const MAX_PAGES = 20;
 // A bot that already has five events waiting loses the next one.
 const MAX_SENT = 5;
+const MAX_STATUS = 100;
+const MAX_TITLE = 100;
 const GH_TIMEOUT = 25_000;
 // An app started from the Dock does not have the terminal's PATH.
 const PATH = [join(homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH ?? ''].join(delimiter);
 
 const FIELDS = 'pageInfo{hasNextPage endCursor} nodes{... on PullRequest{number body baseRefName mergedAt}}';
-const MERGED = `query($owner:String!,$name:String!,$search:String!,$cursor:String){repository(owner:$owner,name:$name){defaultBranchRef{name}} search(type:ISSUE,query:$search,first:100,after:$cursor){${FIELDS}}}`;
+const MERGED = `query($owner:String!,$name:String!,$search:String!,$cursor:String){repository(owner:$owner,name:$name){nameWithOwner defaultBranchRef{name}} search(type:ISSUE,query:$search,first:100,after:$cursor){${FIELDS}}}`;
 const OPEN = `query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:100,after:$cursor){${FIELDS}}}}`;
 
 /** The Notion pages a PR links to. In the link of a page opened over a database, the path is the database and `p` the page. */
-function pagesOf(body: string | null): string[] {
-  // GitHub hides what follows a comment that is never closed.
-  const text = (body ?? '').replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+function pagesOf(text: string): string[] {
   const ids = (text.match(/https:\/\/(?:[\w-]+\.)*notion\.(?:so|com|site)\/[^\s)\]>"'`|]+/gi) ?? []).map(link => {
-    const {pathname, searchParams} = new URL(link);
-    const idIn = (part: string | null) => /([0-9a-f]{32})\W*$/i.exec((part ?? '').replaceAll('-', ''))?.[1]?.toLowerCase();
-    return idIn(searchParams.get('p')) ?? idIn(pathname);
+    // Anyone can write a PR: a broken address must not stop the others.
+    const url = URL.parse(link.replaceAll('&amp;', '&'));
+    const idIn = (part?: string | null) => /([0-9a-f]{32})[\W_]*$/i.exec((part ?? '').replaceAll('-', ''))?.[1]?.toLowerCase();
+    return idIn(url?.searchParams.get('p')) ?? idIn(url?.pathname);
   });
   return [...new Set(ids)].filter(id => id !== undefined);
 }
 
+/** A PR without its hidden comments. One that is never closed hides the rest, when it starts a line. */
+const shown = (body: string | null) => (body ?? '').replace(/<!--[\s\S]*?-->/g, '').replace(/^ {0,3}<!--[\s\S]*/m, '');
+
 export function watchMerges(ctx: any, readPage: (id: string) => Promise<Page>) {
   const children = new Set<ReturnType<typeof spawn>>();
   let stopped = false;
-  let warning = '';
+  /** What is said of each ticket, until its status changes: a check that fails takes nothing back. */
+  const late = new Map<string, string>();
+  let failure = '';
 
   function askGitHub(query: string, variables: Record<string, string | undefined>): Promise<any> {
     return new Promise((resolve, reject) => {
@@ -77,6 +85,8 @@ export function watchMerges(ctx: any, readPage: (id: string) => Promise<Page>) {
     let cursor: string | undefined;
     do {
       const {repository, search: found} = await askGitHub(query, {owner, name, search, cursor});
+      // The search finds nothing under an old name, and says nothing about it.
+      if (found && repository.nameWithOwner.toLowerCase() !== repo.toLowerCase()) throw new Error(`${repo} is now ${repository.nameWithOwner}. Correct "mergedPrs.repos" in the settings.`);
       const {nodes, pageInfo} = found ?? repository.pullRequests;
       // Code merged into another branch is not in the next deploy.
       all.push(...(found ? nodes.filter((pr: PullRequest) => pr.baseRefName === repository.defaultBranchRef.name) : nodes));
@@ -95,7 +105,9 @@ export function watchMerges(ctx: any, readPage: (id: string) => Promise<Page>) {
       for (const {number, body, mergedAt: date} of found) {
         const mergedAt = Date.parse(date);
         if (mergedAt < dates.since) continue;
-        for (const page of pagesOf(body)) items[`${repo}#${number}:${page}`] ??= {repo, number, page, mergedAt, tries: 0};
+        const pages = pagesOf(shown(body));
+        if (pages.length > MAX_PAGES) continue;
+        for (const page of pages) items[`${repo}#${number}:${page}`] ??= {repo, number, page, mergedAt, tries: 0};
       }
       dates.readAt = readAt;
     }));
@@ -109,9 +121,10 @@ export function watchMerges(ctx: any, readPage: (id: string) => Promise<Page>) {
     if (problem) return;
     for (const m of merges) delete m.missing;
 
-    // Only what comes before the properties is from Notion itself: anyone can write the rest.
+    // The parent comes first in the path. Further on are titles, where anyone can write the address of a database.
     const [head, rest] = text.split('<properties>', 2);
-    const db = Object.values(databases).find(({url}) => head.includes(`<parent-data-source url="${url}"`));
+    const path = (head.split('<ancestor-path>')[1] ?? '').trimStart();
+    const db = Object.values(databases).find(({url}) => path.startsWith(`<parent-data-source url="${url}"`));
     if (rest === undefined && !head.includes('<database ')) return;
     if (!db?.merged) return void finish(merges);
     let properties: Record<string, unknown>;
@@ -119,19 +132,22 @@ export function watchMerges(ctx: any, readPage: (id: string) => Promise<Page>) {
 
     const status = String(properties[db.status] ?? '');
     const target = db.merged.status;
+    // A bot reads it: a text is not a status.
+    if (status.length > MAX_STATUS || /[\r\n]/.test(status)) return void finish(merges);
     if ([target, ...db.closed, ...(db.merged.leaveAlone ?? [])].includes(status)) return void finish(merges);
     // Neither the status it had nor the new one: someone moved it since.
     finish(merges.filter(m => m.tries && m.seen !== status));
     const left = merges.filter(m => !m.done);
-    const due = left.some(({tries, sentAt = 0}) => !tries || Date.now() >= sentAt + (WAITS[tries - 1] ?? Infinity));
+    // A PR merged just after another one of the ticket does not hurry it.
+    const last = Math.max(...left.map(m => m.sentAt ?? 0));
+    const due = Date.now() >= last + WAITS[0] && left.some(({tries, sentAt = 0}) => !tries || Date.now() >= sentAt + (WAITS[tries - 1] ?? Infinity));
     const event = {page: left[0]?.page, database: db.url, property: db.status, status, target};
-    return {left, event: due ? event : undefined, title: titleOf(properties[db.title]), target};
+    return {left, event: due ? event : undefined, title: titleOf(properties[db.title]).replace(/https?:\/\/\S+/g, '…').slice(0, MAX_TITLE), target};
   }
 
   async function check(settings: Settings) {
     const wanted = settings.mergedPrs?.repos ?? [];
     const before: Stored | undefined = ctx.storage.get('merges');
-    if (!before && !wanted.length) return;
     const {repos: known, items: all} = structuredClone(before ?? {repos: {}, items: {}});
     const now = Date.now();
     const stored: Stored = {
@@ -141,7 +157,7 @@ export function watchMerges(ctx: any, readPage: (id: string) => Promise<Page>) {
     const store = () => ctx.storage.set('merges', stored);
     // Before GitHub is asked: a first read that fails must not move the date the repo starts from.
     store();
-    const problems: string[] = [];
+    if (!wanted.length) late.clear();
 
     try {
       await findMerges(stored);
@@ -152,7 +168,9 @@ export function watchMerges(ctx: any, readPage: (id: string) => Promise<Page>) {
       const waiting = Map.groupBy(toDo, m => m.page);
       // Everyone's, and all of them: a single one keeps its ticket waiting.
       const open = waiting.size ? (await Promise.all(wanted.map(repo => readAll(repo, OPEN)))).flat() : [];
-      const held = new Set(open.flatMap(pr => pagesOf(pr.body)));
+      // Hidden links count here: at worst, the ticket waits.
+      const held = new Set(open.flatMap(pr => pagesOf(pr.body ?? '')));
+      for (const page of late.keys()) if (!waiting.has(page) || held.has(page)) late.delete(page);
       let sent = 0;
 
       for (const [page, merges] of waiting) {
@@ -177,19 +195,20 @@ export function watchMerges(ctx: any, readPage: (id: string) => Promise<Page>) {
             ],
           });
         }
-        if (left.some(m => m.tries > 1)) problems.push(`The PR of "${title}" is merged, but its status in Notion is still not "${target}". Check the bot that writes it, or change it by hand: https://www.notion.so/${page}`);
+        if (merges.every(m => m.done)) late.delete(page);
+        else if (left.some(m => m.tries > 1)) late.set(page, `The PR of "${title}" is merged, but its status in Notion is still not "${target}". Check the bot that writes it, or change it by hand: https://www.notion.so/${page}`);
       }
+      failure = '';
     } catch (e: any) {
       if (stopped) return;
-      problems.push(`The merged PRs could not be read on GitHub: ${String(e?.message ?? e).slice(0, 300)}`);
-      ctx.log.warn('merged PRs not read', problems.at(-1));
+      failure = `The merged PRs could not be read on GitHub: ${String(e?.message ?? e).slice(0, 300)}`;
+      ctx.log.warn('merged PRs not read', failure);
     }
-    warning = problems.join('\n');
   }
 
   return {
     check,
-    warning: () => warning,
+    warning: () => [failure, ...late.values()].filter(Boolean).join('\n'),
     stop() {
       stopped = true;
       for (const child of children) child.kill();

@@ -76,8 +76,10 @@ function parts({start, board, ...others}, projects) {
 function tell(...problems) {
   const text = problems.filter(Boolean).join('\n');
   if ($('problem').textContent === text) return;
+  const focused = $('problem').contains(document.activeElement) && document.activeElement.href;
   // The split keeps each address, at the odd places.
   $('problem').replaceChildren(...text.split(/(https:\/\/\S+)/).map((part, i) => (i % 2 ? el('a', {href: part}, part) : part)));
+  if (focused) [...$('problem').querySelectorAll('a')].find(a => a.href === focused)?.focus({preventScroll: true});
 }
 
 function draw({at, error, warning, reading, projects, groups}) {
