@@ -1073,9 +1073,13 @@ test('a link shown in code is found, whatever GitHub puts around or inside it', 
   assert.deepEqual(sentPages(werk), [1, 2, 3].map(idOf));
 });
 
-test('an open PR holds its ticket when its link is in a tag with a text right after', async t => {
+test('an open PR holds its ticket however its link is written', async t => {
   const werk = await startMerging(t);
-  github({merged: [pr(1, link(1))], open: [pr(2, `<span>https://www.notion.so/${idOf(1)}</span>text`)]});
-  await checkAt(t, werk, 5);
-  assert.deepEqual([werk.events, view(werk).warning], [[], null]);
+  const url = `https://www.notion.so/${idOf(1)}`;
+  const bodies = [`<span>${url}</span>text`, `&lt;${url}&gt;`, `&quot;${url}&quot;`, `${url}&nbsp;text`, `https://www.notion.so/${dashed(1).toUpperCase()}`, `<!-- ${url} -->`];
+  for (const [i, body] of bodies.entries()) {
+    github({merged: [pr(1, link(1))], open: [pr(2, body)]});
+    await checkAt(t, werk, 5 + i);
+    assert.deepEqual([werk.events, view(werk).warning], [[], null], body);
+  }
 });

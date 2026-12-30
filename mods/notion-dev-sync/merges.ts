@@ -169,7 +169,9 @@ export function watchMerges(ctx: any, readPage: (id: string) => Promise<Page>) {
       const waiting = Map.groupBy(toDo, m => m.page);
       // Everyone's, and all of them: a single one keeps its ticket waiting.
       const open = waiting.size ? (await Promise.all(wanted.map(repo => readAll(repo, OPEN)))).flat() : [];
-      const held = new Set(open.flatMap(pr => pagesOf(pr.body ?? '')));
+      // Its ID anywhere in the text is enough: at worst, the ticket waits.
+      const texts = open.map(pr => (pr.body ?? '').replaceAll('-', '').toLowerCase());
+      const held = new Set([...waiting.keys()].filter(page => texts.some(text => text.includes(page))));
       for (const page of late.keys()) if (!waiting.has(page) || held.has(page)) late.delete(page);
       let sent = 0;
 
