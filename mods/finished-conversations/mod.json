@@ -1,0 +1,12 @@
+{
+  "id": "finished-conversations",
+  "name": "Finished",
+  "description": "A banner above the message box when a conversation no longer waits for anything, so you can close it yourself.",
+  "icon": "circle-check",
+  "host": "host.ts",
+  "permissions": [
+    "ui.slots",
+    "threads.events",
+    "workspace.read"
+  ]
+}
