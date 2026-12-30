@@ -1,0 +1,8 @@
+{
+  "id": "github-reviews",
+  "name": "GitHub: reviews (given)",
+  "description": "The reviews you give: the PR, its analysis, your blocking comments and the final text, to check and send.",
+  "icon": "git-pull-request",
+  "host": "host.ts",
+  "permissions": ["ui.slots", "network", "workspace.read", "threads.create", "threads.prompt", "agent.tools"]
+}

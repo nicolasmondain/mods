@@ -1,0 +1,8 @@
+{
+  "id": "adorno",
+  "name": "adorno",
+  "description": "The adorno run viewer in Werk. Starts the local \"kit serve\" server, read-only, and shows its pages.",
+  "icon": "sparkles",
+  "host": "host.ts",
+  "permissions": ["ui.slots"]
+}
