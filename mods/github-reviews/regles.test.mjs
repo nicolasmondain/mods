@@ -1,5 +1,6 @@
 // node --test regles.test.mjs
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import './regles.js';
 
@@ -200,4 +201,53 @@ test('before the squads are known, only the team GitHub names shows, then all of
   const d = demande({nommee: WEB, equipes: [WEB, OPS, PLATFORM]});
   for (const gens of [null, {equipes: [], personnes: []}]) assert.equal(R.origine(d, gens, 'ana').equipe, 'via Web');
   assert.equal(R.origine(d, SQUADS, 'ana').equipe, 'via Platform +1');
+});
+
+test('a pull follows the pointer at half speed, stops at 96 px of strip and refreshes from 64 px of pull', () => {
+  assert.deepEqual([R.tirage(0), R.tirage(64), R.tirage(-40), R.tirage(1000)], [0, 32, 0, 96]);
+  assert.deepEqual([63, 64, 65, 128].map(R.relache), [false, true, true, true]); // the threshold is the pull, not the strip
+  assert.deepEqual([R.molette(0, 40), R.molette(40, 40), R.molette(30, -400), R.molette(190, 40)], [40, 80, 0, 192]);
+});
+
+test('a move of more than 8 px on either axis is a drag, not a click on the row', () => {
+  assert.deepEqual([R.glisse(0, 5), R.glisse(5, 5), R.glisse(0, 8), R.glisse(0, 9), R.glisse(9, 0), R.glisse(-30, 0)], [false, false, false, true, true, true]);
+});
+
+test('a wheel stream pulls only when its first event is at the top, going up', () => {
+  assert.equal(R.roue(null, 0, -20), true);
+  assert.equal(R.roue(null, 120, -20), false); // mid-list: the momentum of an ordinary scroll never pulls
+  assert.equal(R.roue(null, 0, 20), false);
+  assert.equal(R.roue(false, 0, -20), false); // the stream decided once, and keeps its answer
+  assert.equal(R.roue(true, 300, -20), true);
+  assert.equal(R.roue(null, 0, -1), true); // a new stream after the idle timer decides again
+});
+
+test('the tone of each badge of a row says what it is, and werk.css knows every one', () => {
+  assert.deepEqual([R.TONS.statut('encours'), R.TONS.statut('demandee'), R.TONS.statut('x')], ['warn', '', '']);
+  assert.deepEqual([R.TONS.origine, R.TONS.commentaires], ['info', '']);
+  assert.deepEqual([R.TONS.analyse(true), R.TONS.analyse(false)], ['good', 'warn']);
+  const css = readFileSync(new URL('./werk.css', import.meta.url), 'utf8');
+  const known = new Set([...css.matchAll(/\.werk-badge-([a-z]+)/g)].map(m => m[1]));
+  const tons = [R.TONS.origine, R.TONS.statut('encours'), R.TONS.statut('demandee'), R.TONS.analyse(true), R.TONS.analyse(false), R.TONS.commentaires].filter(Boolean);
+  assert.deepEqual(tons.filter(ton => !known.has(ton)), []); // a tone werk.css does not list draws a plain badge
+});
+
+test('seul runs an action once at a time, and lets it go when it rejects', async () => {
+  let runs = 0;
+  let fin = null;
+  const tick = () => new Promise(r => setTimeout(r, 0));
+  const seul = R.seul(() => (runs++, new Promise((ok, ko) => (fin = {ok, ko}))));
+  const un = seul();
+  assert.equal(seul(), un); // a call while it runs gets the same promise, and runs nothing
+  assert.equal(seul.enCours(), un);
+  await tick();
+  assert.equal(runs, 1);
+  fin.ko(new Error('boom'));
+  await assert.rejects(un, /boom/);
+  assert.equal(seul.enCours(), null); // the guard is released
+  const deux = seul(); // and the next call runs again
+  await tick();
+  assert.equal(runs, 2);
+  fin.ok('done');
+  assert.equal(await deux, 'done');
 });

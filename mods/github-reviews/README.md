@@ -25,6 +25,8 @@ To take a PR out of the list, open it and press **Remove from list**. To find it
 
 To see only some authors, type in **Squad or person**. It suggests the teams and members of your GitHub organizations, and the other authors in the list. A squad keeps the PRs written by its members. You can choose several, and your choices are still there next time.
 
+To read the list from GitHub again, pull it down from its top: drag it with the mouse, or scroll past the top with a trackpad, and let go once the spinner shows. Squads and people are read again with it. Your search and your choices stay.
+
 Each PR has three tabs:
 
 - **PR**: the description, conversation, commits, checks and changed files. Mark a file as **Viewed** to fold it and keep count. The mark goes away when the file changes.
@@ -33,7 +35,7 @@ Each PR has three tabs:
 
 **Ask an agent**, at the top of the PR, opens a thread whose agent already knows why the PR exists, how it works and its risks, from the analyses that exist. It can also read the full description, all the findings and your draft comments, and it gets the diff with `gh`. Each PR keeps its thread: the button becomes **Continue the thread**. The thread opens in the workspace that has a clone of the repo, or in the last one you used.
 
-**Review changes**, at the top right of the PR, opens the window that sends the review: the decision (comment, approve or request changes), the comments that go out, the final text, and what still prevents the send. **Post to GitHub** sends it right away, and so does `⌘↵` (`Ctrl ↵` outside macOS).
+**Review changes**, in the header of the PR, next to **Ask an agent**, opens the window that sends the review: the decision (comment, approve or request changes), the comments that go out, the final text, and what still prevents the send. **Post to GitHub** sends it right away, and so does `⌘↵` (`Ctrl ↵` outside macOS).
 
 ## Review rules
 
@@ -53,7 +55,7 @@ Pending comments stay visible to you alone until you send the review. **Editing 
 - A PR you just reviewed stays out of the list for a minute, even if your review is requested again.
 - A removed PR stays out of the list until you put it back, even if your review is requested again. It still counts in the 60 PRs read.
 - Removing a PR changes nothing on GitHub: your review request and your pending review stay there.
-- Squads and people are read once a day, or when you press **Refresh**. If GitHub refuses an organization, the reason shows under the suggestions.
+- Squads and people are read once a day, or when you pull the list down to refresh it. If GitHub refuses an organization, the reason shows under the suggestions.
 - The analysis skips part of very large diffs, and says so.
 - When Adorno analyzes a PR again, its new comments replace the drafts. What you typed in a draft without adding it is dropped, unless the new analysis has that same draft.
 - Mermaid diagrams are drawn in the desktop app. Anywhere else, or if a diagram has a mistake, its code shows.
@@ -76,3 +78,5 @@ The mod also runs `gh` and `claude` on your computer, and reads `~/.adorno` if i
 ```sh
 node --test
 ```
+
+The GitHub mark belongs to GitHub, Inc.

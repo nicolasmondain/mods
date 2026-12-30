@@ -50,7 +50,7 @@ function demarrer(store = new Map()) {
   mod.onStart({
     storage: {get: k => store.get(k), set: (k, v) => void store.set(k, structuredClone(v)), delete: k => void store.delete(k), all: () => Object.fromEntries(store)},
     rpc: {handle: (name, fn) => (rpc[name] = fn)},
-    ui: {registerRailPage() {}, openThread: async id => void app.ouverts.push(id)},
+    ui: {registerRailPage: def => (app.page = def), openThread: async id => void app.ouverts.push(id)},
     workspace: {workspaces: () => [{id: 'autre', name: 'autre', dirs: [home]}, {id: 'app', name: 'app', dirs: [join(home, 'app')]}]},
     threads: {
       listMine: key => fils.filter(f => !key || f.groupKey === key),
@@ -86,6 +86,18 @@ analyse(4, {body: 'Written before my last review.'});
 analyse(7, {comments: [COMMENT]});
 analyse(8, {body: 'Written after my last review.'});
 analyse(9, {body: 'One point inline.', comments: [COMMENT], state: 'pending'});
+
+test('its rail page shows the GitHub mark', () => {
+  assert.equal(demarrer().page.icon, 'github.svg');
+});
+
+test('the mark is the icon of the mod: a file of the mod, under 64 KB, in the colour of the theme', () => {
+  assert.equal(JSON.parse(readFileSync(new URL('./mod.json', import.meta.url), 'utf8')).icon, 'github.svg');
+  const svg = readFileSync(new URL('./github.svg', import.meta.url));
+  assert.ok(svg.length < 64 * 1024, `github.svg is ${svg.length} bytes`);
+  // every fill of the file is the theme's: one path painted black would draw in black in the dark theme
+  assert.deepEqual([...svg.toString().matchAll(/fill\s*[:=]\s*["']?([^"';>\s]+)/g)].map(m => m[1]), ['currentColor']);
+});
 
 test('a review is ready to send when it waits on GitHub or when the bot prepared it', async () => {
   github({si: ['search(', 'submittedAt', 'viewerLatestReviewRequest'], data: {
@@ -350,7 +362,7 @@ test('the squads and people are read once at a time, then again after a day', as
   github(orgs({login: 'acme'}), ...ACME);
   const app = demarrer();
   await app.rpc.gens({relire: true});
-  await app.rpc.gens({relire: true}); // Refresh pressed twice
+  await app.rpc.gens({relire: true}); // the list read twice in a row
   await app.attendre('gens');
   assert.equal(questions('viewer{organizations'), 1);
   const lu = Date.now();
@@ -400,7 +412,7 @@ test('an organization that GitHub hides keeps its last known squads until it ans
   await relance.attendre('gens');
 });
 
-test('after a Refresh that failed, the next opening asks GitHub again', async () => {
+test('after a list read that failed, the next opening asks GitHub again', async () => {
   const app = demarrer();
   github(orgs({login: 'acme'}), ...ACME);
   await app.rpc.gens({});
