@@ -468,7 +468,7 @@ async function espaceDe(r: Ref): Promise<string | undefined> {
 /** What the agent knows before the first message: why, how and the risks. Read again at each turn, so a new analysis gets in. */
 function contexteFil(r: Ref): string {
   const court = (text: any, max: number) => {
-    const t = String(text ?? '').replace(/<\/?pr_data>/gi, '').replace(/\s+/g, ' ').trim();
+    const t = String(text ?? '').replace(/\s+/g, ' ').trim();
     return t.length > max ? `${t.slice(0, max - 1)}…` : t;
   };
   const pr = ctx.storage.get(`fil:${r.key}`) ?? {};
@@ -492,7 +492,9 @@ function contexteFil(r: Ref): string {
 <pr_data>
 `;
   const fin = '\n</pr_data>';
-  return debut + lignes.join('\n').slice(0, FIL_MAX - debut.length - fin.length) + fin;
+  // The bracket is replaced, not the tag removed: what is left could join into a new tag.
+  const donnees = lignes.join('\n').replace(/<(?=\s*\/?\s*pr_data)/gi, '‹');
+  return debut + donnees.slice(0, FIL_MAX - debut.length - fin.length) + fin;
 }
 
 /** All that is known of the PR, for the agent of its thread. */
