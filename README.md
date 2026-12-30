@@ -9,6 +9,7 @@ A mod is a folder with a `mod.json` and a `host.ts`. There is nothing to build o
 | Mod | What it does |
 | --- | --- |
 | [Terminals](mods/terminals) | Interactive terminals in the right panel, opened in the folder of the current thread. |
+| [Finished conversations](mods/finished-conversations) | A banner above the message box when a conversation no longer waits for anything. |
 
 ## Install a mod
 
