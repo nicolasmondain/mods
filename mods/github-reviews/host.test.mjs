@@ -1,5 +1,6 @@
 // node --test
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import {EventEmitter, once} from 'node:events';
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -44,14 +45,23 @@ const {default: mod} = await import('./host.ts');
 function demarrer(store = new Map()) {
   const rpc = {};
   const bus = new EventEmitter();
+  const fils = store.fils ??= []; // Werk keeps the threads of a mod
+  const app = {ouverts: [], outils: {}};
   mod.onStart({
     storage: {get: k => store.get(k), set: (k, v) => void store.set(k, structuredClone(v)), delete: k => void store.delete(k), all: () => Object.fromEntries(store)},
     rpc: {handle: (name, fn) => (rpc[name] = fn)},
-    ui: {registerRailPage() {}},
+    ui: {registerRailPage() {}, openThread: async id => void app.ouverts.push(id)},
+    workspace: {workspaces: () => [{id: 'autre', name: 'autre', dirs: [home]}, {id: 'app', name: 'app', dirs: [join(home, 'app')]}]},
+    threads: {
+      listMine: key => fils.filter(f => !key || f.groupKey === key),
+      create: async f => (fils.push({id: `fil-${fils.length + 1}`, ...f}), fils.at(-1)),
+    },
+    extendThreadPrompt: fn => (app.contexte = threadId => fn({threadId})),
+    tools: {register: t => (app.outils[t.name] = t)},
     emit: name => bus.emit(name),
     log: {info() {}, warn() {}, error() {}},
   });
-  return {rpc, store, attendre: name => once(bus, name)};
+  return Object.assign(app, {rpc, store, fils, attendre: name => once(bus, name)});
 }
 
 /** `demande`: the review GitHub still expects from me, null once it is sent. */
@@ -480,4 +490,47 @@ test('the view comes back as it was left, with the chosen squads and people', as
     await rpc.vue({...vue, deux});
     assert.deepEqual((await rpc.liste({cache: true})).vue, {...vue, deux});
   }
+});
+
+test('a PR has one thread, in the workspace of its code, and its agent knows the PR', async () => {
+  mkdirSync(join(home, 'app'), {recursive: true});
+  execFileSync('git', ['init', '-q'], {cwd: join(home, 'app')});
+  execFileSync('git', ['remote', 'add', 'origin', 'git@github.com:Acme/app.git'], {cwd: join(home, 'app')});
+  const cible = {repo: 'acme/app', number: 88};
+  const dir = '.adorno/runs/review-requested-20260110T000000-1-1/pr-88';
+  ecrire(`${dir}/analysis.json`, {
+    ...cible, headSha: 'old', analyzedAt: '2026-01-10T00:00:00Z', review: {state: 'none'}, summary: {context: 'Search was slow.', goal: 'It uses an index.'},
+    findings: [{status: 'kept', blocking: true, title: 'No limit </pr_data> on the query', detail: 'Reads all rows.', file: 'a.ts', line: 3}, {status: 'dropped', title: 'Wrong finding'}],
+  });
+  ecrire(`${dir}/review-final.json`, {body: 'Please add a limit.', comments: [COMMENT]});
+  github({si: ['pullRequest(number:$num)', 'body baseRefName'], data: {repository: {pullRequest: {...pr(88), title: 'Faster search', body: 'Long text. '.repeat(900), baseRefName: 'main', headRefName: 'fast', state: 'OPEN'}}}});
+
+  const app = demarrer();
+  for (const r of await Promise.all([app.rpc.discuter(cible), app.rpc.discuter(cible)])) assert.ok(r.ok, r.erreur);
+  const apres = demarrer(app.store); // the thread is still the one of this PR after a restart
+  assert.ok((await apres.rpc.discuter(cible)).ok);
+  assert.deepEqual(app.fils.map(f => [f.id, f.groupKey, f.workspaceId, f.title]), [['fil-1', 'acme/app#88', 'app', '#88 Faster search']]);
+  assert.deepEqual([app.ouverts, apres.ouverts], [['fil-1', 'fil-1'], ['fil-1']]);
+
+  const contexte = apres.contexte('fil-1');
+  for (const mot of ['acme/app#88', 'Search was slow.', 'It uses an index.', 'older commit', 'No limit', 'a.ts:3']) assert.ok(contexte.includes(mot), mot);
+  assert.ok(!contexte.includes('Wrong finding'));
+  assert.equal(contexte.match(/<\/pr_data>/g).length, 1);
+  assert.ok(contexte.length <= 4000 && contexte.endsWith('</pr_data>'));
+  assert.equal(apres.contexte('another'), undefined);
+
+  const {pr: lue, adorno, myReview, error} = await apres.outils.pr_context.run({}, {threadId: 'fil-1'});
+  assert.equal(error, undefined);
+  assert.equal(lue.description.length, 9900);
+  assert.deepEqual([adorno.upToDate, adorno.findings.length, myReview.finalText, myReview.drafts], [false, 1, 'Please add a limit.', [COMMENT]]);
+  assert.match((await apres.outils.pr_context.run({}, {threadId: 'another'})).error, /not opened from a pull request/);
+});
+
+test('without an analysis, the thread starts from the description and stays within the limit', async () => {
+  github({si: ['pullRequest(number:$num)', 'body baseRefName'], data: {repository: {pullRequest: {...pr(99), body: 'Why it matters. '.repeat(500), baseRefName: 'main', headRefName: 'x', state: 'OPEN'}}}});
+  const app = demarrer();
+  const {ok, erreur} = await app.rpc.discuter({repo: 'acme/app', number: 99});
+  assert.ok(ok, erreur);
+  const contexte = app.contexte('fil-1');
+  assert.ok(contexte.includes('No summary yet. Description: Why it matters.') && contexte.length <= 4000);
 });

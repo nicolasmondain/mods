@@ -430,6 +430,23 @@ async function ouvrir(p) {
   }
 }
 
+/** Opens the thread of this PR, made on the first click. Its agent already knows the PR and its analyses. */
+async function discuter() {
+  if (S.discute) return;
+  const key = S.cle;
+  S.discute = true;
+  dessiner(true);
+  try {
+    await sauver();
+    await rpc('discuter', cible());
+    if (S.cle === key && S.d) S.d.fil = true;
+  } catch (e) {
+    dire(e.message, true);
+  }
+  S.discute = false;
+  if (S.d) dessiner(true);
+}
+
 const ETAT = {DRAFT: ['git-pull-request-draft', 'Draft', ''], OPEN: ['git-pull-request', 'Open', 'ouverte'], MERGED: ['git-merge', 'Merged', 'mergee'], CLOSED: ['git-pull-request-closed', 'Closed', 'fermee']};
 const AVIS = {APPROVED: ['Approved', 'plus'], CHANGES_REQUESTED: ['Changes', 'moins'], REVIEW_REQUIRED: ['Pending', 'doux']};
 const checksDe = pr => pr.tip.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? [];
@@ -485,6 +502,7 @@ function dessiner(garde = false) {
   redessiner(box,
     h('div', {class: 'entete'},
       h('div', {class: 'row'}, h('span', {class: `etat ${ton}`}, icone(glyph, 11), etat), h('span', {class: 'grow'}),
+        h('button', {type: 'button', class: 'action', title: 'Talk about this PR with an agent that already knows it', 'data-cle': 'discuter', 'aria-disabled': String(!!S.discute), onclick: discuter}, icone('message-square', 11), S.discute ? 'Opening…' : S.d.fil ? 'Continue the thread' : 'Ask an agent'),
         h('a', {class: 'action', href: pr.url, 'data-cle': 'github'}, 'GitHub', icone('external-link', 11)),
         h('button', {type: 'button', class: 'action', title: 'Reload', 'aria-label': 'Reload', 'data-cle': 'recharger', disabled: S.occupe, onclick: () => ouvrir(cible())}, icone('refresh-cw', 12))),
       h('h2', {tabindex: '-1'}, pr.title),
