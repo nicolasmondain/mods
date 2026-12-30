@@ -206,11 +206,11 @@ async function fresh(r: Ref) {
 async function fetchPr(r: Ref) {
   const d = await gql(
     `query($o:String!,$n:String!,$num:Int!,$me:String!){repository(owner:$o,name:$n){pullRequest(number:$num){
-      ${HEAD} ${MINE} number title url createdAt updatedAt bodyHTML additions deletions changedFiles baseRefName headRefName mergeable reviewDecision ${WHO}
-      labels(first:20){nodes{name color}}
+      ${HEAD} ${MINE} number title url createdAt bodyHTML changedFiles baseRefName headRefName mergeable reviewDecision ${WHO}
+      labels(first:20){nodes{name}}
       latestReviews(first:20){nodes{state author{login}}}
-      commits(last:100){totalCount nodes{commit{oid abbreviatedOid messageHeadline committedDate url author{name user{login}}}}}
-      tip:commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){nodes{__typename ... on CheckRun{name conclusion status detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}
+      commits(last:100){totalCount nodes{commit{abbreviatedOid messageHeadline committedDate url author{name user{login}}}}}
+      tip:commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{... on CheckRun{name conclusion detailsUrl startedAt completedAt checkSuite{workflowRun{workflow{name}}}} ... on StatusContext{context state targetUrl}}}}}}}
       comments(last:50){nodes{${WHO} createdAt bodyHTML url}}
       reviews(last:50){nodes{state submittedAt bodyHTML url ${WHO}}}
       reviewThreads(last:60){nodes{isResolved isOutdated path line comments(first:20){nodes{state ${WHO} createdAt bodyHTML url diffHunk}}}}
@@ -406,7 +406,7 @@ async function runAnalysis(r: Ref) {
 async function files(r: Ref, page: number): Promise<any[]> {
   const d = await run('gh', ['api', `repos/${r.repo}/pulls/${r.number}/files?per_page=100&page=${page}`]);
   if (d.code !== 0) throw new Error(d.err.trim() || 'The files could not be read.');
-  return JSON.parse(d.out).map((f: any) => ({path: f.filename, avant: f.previous_filename, status: f.status, additions: f.additions, deletions: f.deletions, patch: f.patch, lien: fileLink(r, f.filename)}));
+  return JSON.parse(d.out).map((f: any) => ({path: f.filename, avant: f.previous_filename, status: f.status, additions: f.additions, deletions: f.deletions, patch: f.patch, sha: String(f.sha), lien: fileLink(r, f.filename)}));
 }
 
 /** My comment, read again on GitHub. Refuses if it changed since it was shown. */
@@ -442,7 +442,7 @@ function forget(r: Ref, id: string, valid?: string) {
 export default {
   onStart(c: any) {
     ctx = c;
-    for (const [key, v] of Object.entries<any>(ctx.storage.all())) if (/^(pr|analyse):/.test(key) && v?.at < Date.now() - 60 * 86_400_000) ctx.storage.delete(key);
+    for (const [key, v] of Object.entries<any>(ctx.storage.all())) if (/^(pr|analyse|vus):/.test(key) && v?.at < Date.now() - 60 * 86_400_000) ctx.storage.delete(key);
 
     // An error goes back to the page as plain text: three errors thrown in a row would turn the mod off.
     const handle = (name: string, fn: (p: any) => any) =>
@@ -481,7 +481,7 @@ export default {
         .finally(() => (loading = null)));
     handle('liste', async p => (p?.cache ? {prs: ctx.storage.get('liste')?.prs ?? [], vue: ctx.storage.get('vue') ?? {}} : refresh()));
     handle('vue', p => {
-      ctx.storage.set('vue', {filtre: String(p?.filtre), groupe: String(p?.groupe), replies: (p?.replies ?? []).map(String).slice(0, 100), choix: (p?.choix ?? []).map(String).slice(0, 100)});
+      ctx.storage.set('vue', {filtre: String(p?.filtre), groupe: String(p?.groupe), replies: (p?.replies ?? []).map(String).slice(0, 100), choix: (p?.choix ?? []).map(String).slice(0, 100), deux: !!p?.deux});
       return {};
     });
     let lecture: Promise<void> | null = null;
@@ -508,7 +508,16 @@ export default {
       const r = ref(p);
       const pr = await fetchPr(r);
       const {mine, ...rest} = pr;
-      return {pr: {...rest, repo: r.repo, mienne: pr.author?.login === (await me())}, review: review(r, pr), analyse: analyse(r, pr.headRefOid)};
+      return {pr: {...rest, repo: r.repo, mienne: pr.author?.login === (await me())}, review: review(r, pr), analyse: analyse(r, pr.headRefOid), vus: ctx.storage.get(`vus:${r.key}`)?.fichiers ?? {}};
+    });
+    // A file marked as viewed, with the version of its content (`sha`), or no longer (`sha` null). Never sent to GitHub.
+    handle('vu', p => {
+      const key = `vus:${ref(p).key}`;
+      const fichiers = {...ctx.storage.get(key)?.fichiers};
+      if (p.sha) fichiers[String(p.path)] = String(p.sha);
+      else delete fichiers[String(p.path)];
+      ctx.storage.set(key, {at: Date.now(), fichiers});
+      return {};
     });
     handle('fichiers', async p => ({fichiers: await files(ref(p), Math.max(1, Math.min(30, Number(p?.page) || 1)))}));
     handle('image', async p => {
@@ -606,7 +615,7 @@ export default {
       if (shown !== JSON.stringify(now.comments.map((x: any) => [x.id, x.body]).sort())) throw new Error('Your review changed on GitHub after it was shown here. Reload the PR.');
       if (p.head !== pr.headRefOid) throw new Error('The PR has a new commit since it was shown here. Reload it before sending.');
       const final = String(p.final ?? '').trim();
-      const stop = R.obstacles({comments: now.comments, decision: p.decision, final, mienne: pr.author?.login === (await me()), etat: pr.state});
+      const stop = R.obstacles({comments: now.comments, decision: p.decision, final, mienne: pr.author?.login === (await me()), etat: pr.state, edits: now.edits});
       if (stop.length) throw new Error(stop.join(' '));
       if (p.essai) return {essai: {via: pending ? 'submitPullRequestReview' : 'addPullRequestReview', event: p.decision, body: final, comments: now.comments.length}};
       if (pending) await gql('mutation($id:ID!,$e:PullRequestReviewEvent!,$b:String){submitPullRequestReview(input:{pullRequestReviewId:$id,event:$e,body:$b}){clientMutationId}}', {id: pending.id, e: p.decision, b: final});

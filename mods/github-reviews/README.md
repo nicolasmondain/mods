@@ -23,9 +23,11 @@ To see only some authors, type in **Squad or person**. It suggests the teams and
 
 Each PR has three tabs:
 
-- **PR**: the description, conversation, commits, checks and changed files.
+- **PR**: the description, conversation, commits, checks and changed files. Mark a file as **Viewed** to fold it and keep count. The mark goes away when the file changes.
 - **Analysis**: what changes for the product, and how the code does it. It runs when you ask for it.
-- **Comments**: each comment with its code, to edit, mark as ready or delete, then the final text and the decision (comment, request changes or approve).
+- **Comments**: each comment with its code, to edit, mark as ready or delete, then the final text.
+
+**Review changes**, on the right of the tabs, opens the window that sends the review: the decision (comment, approve or request changes), the comments that go out, the final text, and what still prevents the send. **Post to GitHub** sends it right away, and so does `⌘↵` (`Ctrl ↵` outside macOS).
 
 ## Review rules
 
@@ -41,18 +43,19 @@ Pending comments stay visible to you alone until you send the review. **Editing 
 
 - It works with github.com only.
 - The list reads up to 60 requested PRs and 60 reviewed PRs.
+- A PR you just reviewed stays out of the list for a minute, even if your review is requested again.
 - Squads and people are read once a day, or when you press **Refresh**. If GitHub refuses an organization, the reason shows under the suggestions.
 - The analysis skips part of very large diffs, and says so.
 - When Adorno analyzes a PR again, its new comments replace the drafts. What you typed in a draft without adding it is dropped, unless the new analysis has that same draft.
 - Mermaid diagrams are drawn in the desktop app. Anywhere else, or if a diagram has a mistake, its code shows.
-- Tested on macOS with n8n Werk 0.1.111. Windows and Linux are untested.
+- Tested on macOS with n8n Werk 0.1.112. Windows and Linux are untested.
 
 ## Permissions and data
 
 - `ui.slots`: show the page.
 - `network`: load the images of a PR from GitHub.
 
-The mod also runs `gh` and `claude` on your computer, and reads `~/.adorno` if it exists. It keeps the names, logins and teams of the members of your organizations in its own storage, on your computer. The analysis sends the PR's title, description and diff to Claude through your Claude Code account, and uses its quota or credit. Check that you may do this with private code.
+The mod also runs `gh` and `claude` on your computer, and reads `~/.adorno` if it exists. It keeps the names, logins and teams of the members of your organizations in its own storage, on your computer, with the files you marked as viewed. The analysis sends the PR's title, description and diff to Claude through your Claude Code account, and uses its quota or credit. Check that you may do this with private code.
 
 ## Tests
 

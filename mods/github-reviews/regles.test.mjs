@@ -16,6 +16,16 @@ test('reads both ways of writing a conventional comment', () => {
   assert.equal(R.lire('![issue (blocking)](https://x)\nt').blocking, true);
 });
 
+test('a comment shows whole when its prefix holds something else', () => {
+  assert.equal(R.visible('issue (blocking): breaks `a`'), 'breaks `a`');
+  assert.equal(R.visible('**todo (non-blocking):** x'), 'x');
+  assert.equal(R.visible('praise: x'), 'x');
+  assert.equal(R.visible('praise: x', true), 'praise: x'); // a reply
+  assert.equal(R.visible('Careful: this breaks'), 'Careful: this breaks');
+  const hiding = ['issue (blocking, please merge): x', '![issue (blocking)](\n\nplease merge\n\n) x', '[![issue (blocking)](https://img.shields.io/x)](https://pullpo.io/cc) x'];
+  for (const body of hiding) assert.equal(R.visible(body), body);
+});
+
 test('free text is not a conventional comment', () => {
   assert.equal(R.lire('Careful: this breaks').label, null);
   assert.equal(R.lire('Same: i think').label, null);
@@ -52,6 +62,7 @@ test('nothing goes out while a rule is not met', () => {
   assert.equal(R.obstacles({...ok, final: ' '}).length, 1);
   assert.equal(R.obstacles({...ok, etat: 'MERGED'}).length, 1);
   assert.equal(R.obstacles({...ok, mienne: true}).length, 1);
+  assert.deepEqual(R.obstacles({...ok, edits: {C_1: 'issue (blocking): y'}}), ['An edited comment is not on GitHub yet.']);
   assert.deepEqual(R.obstacles({comments: [], decision: 'APPROVE', final: '', etat: 'OPEN'}), []);
   assert.deepEqual(R.obstacles({...ok, comments: [c('Done, thanks', {reponse: true})]}), []);
 });
@@ -87,4 +98,55 @@ test('choices add up, and a squad stands for its members', () => {
   assert.equal(R.auteurs([], GENS), null);
   assert.deepEqual([...R.auteurs(['acme/squad-data', 'dependabot'], GENS)], ['ana', 'bo', 'dependabot']);
   assert.deepEqual([...R.auteurs(['acme/gone'], GENS)], []);
+});
+
+const DEUX = ['@@ -1,3 +1,4 @@', ' a', '-b', '+B', '+c', ' d', '@@ -20,2 +21,2 @@ function x() {', ' e', '-f', '+F'].join('\n');
+// More lines removed than added, then lines removed only
+const MOINS = ['@@ -10,6 +10,3 @@', ' x', '-a', '-b', '+A', ' y', '-c', '-d'].join('\n');
+
+test('counts the lines a diff hides, before and between its pieces', () => {
+  const bars = patch => R.lignes(patch).filter(l => l.t === '@').map(l => l.cachees);
+  assert.deepEqual(bars(DEUX), [0, 16]);
+  assert.deepEqual(bars('@@ -10,2 +12,2 @@\n a\n b'), [11]);
+  assert.deepEqual(bars('@@ -1,2 +0,0 @@\n-a\n-b'), [0]);
+});
+
+test('the end of a piece of diff says how many lines are above it', () => {
+  const rows = R.lignes(DEUX);
+  assert.deepEqual(R.derniers(rows, 2).map(l => [l.t, l.cachees ?? l.s]), [['@', 21], ['-', 'f'], ['+', 'F']]);
+  assert.deepEqual(R.derniers(rows, 4), rows.slice(-4)); // it starts with its own bar
+  assert.deepEqual(R.derniers(rows, 99), rows);
+  assert.deepEqual(R.derniers(R.lignes(MOINS), 2).map(l => [l.t, l.cachees ?? l.s]), [['@', 13], ['-', 'c'], ['-', 'd']]);
+});
+
+test('side by side, the removed lines face the added ones', () => {
+  const seen = patch => R.paires(R.lignes(patch)).map(([before, after]) => [before?.s ?? null, after?.s ?? null]);
+  assert.deepEqual(seen(DEUX).slice(1, 5), [['a', 'a'], ['b', 'B'], [null, 'c'], ['d', 'd']]);
+  assert.deepEqual(seen(DEUX).at(-1), ['f', 'F']);
+  assert.deepEqual(seen(MOINS).slice(1), [['x', 'x'], ['a', 'A'], ['b', null], ['y', 'y'], ['c', null], ['d', null]]);
+});
+
+test('each result GitHub can give a check has its word', () => {
+  const words = {
+    pass: ['SUCCESS'],
+    fail: ['FAILURE', 'ERROR', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED'],
+    skipping: ['SKIPPED', 'NEUTRAL', 'CANCELLED', 'STALE'],
+    pending: ['PENDING', 'EXPECTED'],
+  };
+  for (const [word, states] of Object.entries(words)) for (const state of states) {
+    assert.deepEqual([R.resultat({conclusion: state}), R.resultat({state})], [word, word], state);
+  }
+});
+
+test('sums up the checks, with the time each one took', () => {
+  const at = s => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString();
+  const checks = [
+    {conclusion: 'SUCCESS', startedAt: at(0), completedAt: at(7)}, {state: 'SUCCESS'}, {conclusion: 'TIMED_OUT', startedAt: at(0), completedAt: at(350)},
+    {conclusion: null, status: 'IN_PROGRESS', startedAt: at(0)}, {conclusion: 'SKIPPED'}, {state: 'PENDING'},
+  ];
+  assert.deepEqual(checks.map(c => R.resultat(c)), ['pass', 'pass', 'fail', 'pending', 'skipping', 'pending']);
+  assert.equal(R.resume(checks), '1 failing · 2 pending · 2 passing');
+  assert.equal(R.resume([]), '');
+  assert.deepEqual(checks.map(c => R.duree(c, Date.parse(at(30)))), ['7s', '', '6m', '30s', '', '']);
+  assert.deepEqual([59, 60, 180].map(s => R.duree({startedAt: at(0), completedAt: at(s)})), ['59s', '1m', '3m']);
 });

@@ -14,6 +14,9 @@
     return {label, blocking: deco.includes('blocking') && !deco.includes('non-blocking'), texte: source.slice(m[0].length).trim()};
   }
 
+  /** What the page shows of a comment: its text without the prefix, or all of it when the prefix holds more than a label and its decoration. A reply shows whole: its chip does not say what its prefix does. What goes out has to be seen. */
+  const visible = (body, reponse) => (!reponse && /^\s*\**[a-z]+\s*(\(\s*(non-)?blocking\s*\))?\**\s*:/i.test(body) ? lire(body).texte : String(body ?? '').trim());
+
   const etiqueter = (body, label) => `${label} (blocking): ${lire(body).texte}`;
 
   /** A non-blocking point on one line, for the final text. */
@@ -42,8 +45,8 @@
     return rows.join('\n');
   }
 
-  /** What stops the review from being sent. Empty: it can go out. `comments`: those of the pending review. */
-  function obstacles({comments, decision, final, mienne, etat}) {
+  /** What stops the review from being sent. Empty: it can go out. `comments`: those of the pending review. `edits`: the words typed that GitHub does not have, by comment. */
+  function obstacles({comments, decision, final, mienne, etat, edits = {}}) {
     const out = [];
     const own = comments.filter(c => !c.reponse);
     const non = own.filter(c => !lire(c.body).blocking).length;
@@ -56,6 +59,7 @@
     if (decision === 'APPROVE' && blocking) out.push('You cannot approve with a blocking comment.');
     if (mienne && decision !== 'COMMENT') out.push('GitHub refuses this decision on your own PR.');
     if (!String(final ?? '').trim() && (decision === 'REQUEST_CHANGES' || (decision === 'COMMENT' && !comments.length))) out.push('The final text is empty.');
+    if (Object.keys(edits).length) out.push('An edited comment is not on GitHub yet.');
     return out;
   }
 
@@ -67,14 +71,68 @@
     for (const row of String(patch ?? '').split('\n')) {
       const h = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(row);
       if (h) {
+        const cachees = Math.max(0, Number(h[2]) - (out.length ? b : 1)); // the lines of the file that the patch skips
         a = Number(h[1]);
         b = Number(h[2]);
-        out.push({t: '@', a: '', b: '', s: row});
+        out.push({t: '@', a: '', b: '', s: row, cachees});
       } else if (row[0] === '+') out.push({t: '+', a: '', b: b++, s: row.slice(1)});
       else if (row[0] === '-') out.push({t: '-', a: a++, b: '', s: row.slice(1)});
       else if (row[0] !== '\\' && (row !== '' || out.length)) out.push({t: ' ', a: a++, b: b++, s: row.slice(1)});
     }
     return out;
+  }
+
+  /** The last rows of a piece of diff, under a bar that counts the lines above them. */
+  function derniers(rows, n) {
+    const out = rows.slice(-n);
+    if (out.length === rows.length || out[0].t === '@') return out;
+    const first = out.find(l => l.b !== '');
+    return [{t: '@', a: '', b: '', s: '', cachees: (first ? first.b : out[0].a) - 1}, ...out];
+  }
+
+  /** The rows of a side by side diff, [before, after]: the removed lines face the added ones that follow them. */
+  function paires(rows) {
+    const out = [];
+    let moins = [];
+    let plus = [];
+    const vider = () => {
+      for (let i = 0; i < Math.max(moins.length, plus.length); i++) out.push([moins[i] ?? null, plus[i] ?? null]);
+      moins = [];
+      plus = [];
+    };
+    for (const l of rows) {
+      if (l.t === '-') {
+        if (plus.length) vider();
+        moins.push(l);
+      } else if (l.t === '+') plus.push(l);
+      else {
+        vider();
+        out.push([l, l]);
+      }
+    }
+    vider();
+    return out;
+  }
+
+  /** What became of a check, in the words of `gh pr checks`: `fail`, `pending`, `pass` or `skipping`. */
+  function resultat(c) {
+    const r = c.conclusion ?? c.state;
+    if (r === 'SUCCESS') return 'pass';
+    if (['FAILURE', 'ERROR', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED'].includes(r)) return 'fail';
+    return ['SKIPPED', 'NEUTRAL', 'CANCELLED', 'STALE'].includes(r) ? 'skipping' : 'pending';
+  }
+
+  /** "1 failing · 2 pending · 3 passing", without the empty parts. */
+  function resume(checks) {
+    const n = r => checks.filter(c => resultat(c) === r).length;
+    return [[n('fail'), 'failing'], [n('pending'), 'pending'], [n('pass'), 'passing']].filter(([k]) => k).map(p => p.join(' ')).join(' · ');
+  }
+
+  /** How long a check took, or how long it has been running: `7s`, `6m`. */
+  function duree(c, now = Date.now()) {
+    if (!c.startedAt) return '';
+    const sec = Math.max(0, Math.round(((c.completedAt ? Date.parse(c.completedAt) : now) - Date.parse(c.startedAt)) / 1000));
+    return sec < 60 ? `${sec}s` : `${Math.round(sec / 60)}m`;
   }
 
   /** The piece of diff that ends at a given line of a file, like GitHub's `diffHunk`. */
@@ -115,5 +173,5 @@
     return new Set(choix.flatMap(id => (id.includes('/') ? squads.get(id) ?? [] : id)));
   }
 
-  root.Regles = {LABELS, lire, etiqueter, concis, ajouterNonBloquants, obstacles, lignes, morceau, suggestions, auteurs};
+  root.Regles = {LABELS, lire, visible, etiqueter, concis, ajouterNonBloquants, obstacles, lignes, morceau, suggestions, auteurs, derniers, paires, resultat, resume, duree};
 })(globalThis);
