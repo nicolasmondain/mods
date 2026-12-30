@@ -27,6 +27,8 @@ Each PR has three tabs:
 - **Analysis**: what changes for the product, and how the code does it. It runs when you ask for it.
 - **Comments**: each comment with its code, to edit, mark as ready or delete, then the final text.
 
+**Ask an agent**, at the top of the PR, opens a thread whose agent already knows why the PR exists, how it works and its risks, from the analyses that exist. It can also read the full description, all the findings and your draft comments, and it gets the diff with `gh`. Each PR keeps its thread: the button becomes **Continue the thread**. The thread opens in the workspace that has a clone of the repo, or in the last one you used.
+
 **Review changes**, on the right of the tabs, opens the window that sends the review: the decision (comment, approve or request changes), the comments that go out, the final text, and what still prevents the send. **Post to GitHub** sends it right away, and so does `⌘↵` (`Ctrl ↵` outside macOS).
 
 ## Review rules
@@ -54,8 +56,13 @@ Pending comments stay visible to you alone until you send the review. **Editing 
 
 - `ui.slots`: show the page.
 - `network`: load the images of a PR from GitHub.
+- `workspace.read`: find the workspace that has the code of a PR.
+- `threads.create`, `threads.prompt`: open the thread of a PR and give it the summary of the PR.
+- `agent.tools`: let the agent of that thread read the PR, its analyses and your drafts. What it reads goes to the model of the thread.
 
-The mod also runs `gh` and `claude` on your computer, and reads `~/.adorno` if it exists. It keeps the names, logins and teams of the members of your organizations in its own storage, on your computer, with the files you marked as viewed. The analysis sends the PR's title, description and diff to Claude through your Claude Code account, and uses its quota or credit. Check that you may do this with private code.
+The summary of the PR (title, branches, analyses or start of the description) goes to the model of its thread with each message, even when the agent reads nothing.
+
+The mod also runs `gh` and `claude` on your computer, and reads `~/.adorno` if it exists. It keeps the names, logins and teams of the members of your organizations in its own storage, on your computer, with the files you marked as viewed and, for each PR that has a thread, its title, branches and the start of its description. The analysis sends the PR's title, description and diff to Claude through your Claude Code account, and uses its quota or credit. Check that you may do this with private code, and that you may send it to the model of the thread too.
 
 ## Tests
 
