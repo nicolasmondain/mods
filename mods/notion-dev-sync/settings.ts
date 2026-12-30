@@ -13,6 +13,8 @@ export type Database = {
   closed: string[];
   /** A task with one of these values is never to start: time off, for example. */
   ignore?: {property: string; values: string[]};
+  /** The status a task gets when its last PR is merged. One that is closed, or has a status to leave alone, keeps its own. */
+  merged?: {status: string; leaveAlone?: string[]};
 };
 
 export type Settings = {
@@ -23,6 +25,8 @@ export type Settings = {
   databases: Record<string, Database>;
   /** Another app that starts tasks too: the Notion pages named in its file are the tasks it has. */
   startedElsewhere?: {name: string; file: string};
+  /** The GitHub repos, as `owner/name`, whose merged PRs change the status of their tasks. */
+  mergedPrs?: {repos: string[]};
 };
 
 const isText = (value: unknown) => typeof value === 'string' && value.trim() !== '';
@@ -61,8 +65,19 @@ export function readSettings(file: string): Settings {
       needTexts(db.ignore, `${path}ignore.`, ['property']);
       need(isList(db.ignore.values), `${path}ignore.values`, 'a list of values');
     }
+    if (db.merged) {
+      const {status, leaveAlone = []} = db.merged;
+      needTexts(db.merged, `${path}merged.`, ['status']);
+      need(Array.isArray(leaveAlone) && leaveAlone.every(isText), `${path}merged.leaveAlone`, 'a list of statuses');
+      need(![...db.closed, ...leaveAlone].includes(status), `${path}merged.status`, 'a status that is not in "closed" or "leaveAlone"');
+    }
   }
 
   if (s.startedElsewhere) needTexts(s.startedElsewhere, 'startedElsewhere.', ['name', 'file']);
+  if (s.mergedPrs) {
+    const {repos} = s.mergedPrs;
+    need(isList(repos) && repos.every((repo: string) => /^[\w-]+\/[\w.-]+$/.test(repo)), 'mergedPrs.repos', 'a list of repos written owner/name');
+    if (!databases.some(([, db]) => db.merged)) throw new Error(`In ${fileName}, "databases" must have at least one with "merged".`);
+  }
   return s;
 }

@@ -10,7 +10,12 @@ export type Task = {id: string; title: string; url: string; detail: string; proj
 
 // n8n Werk draws three buttons for a mod, and one is kept for the default project.
 const FREE_PLACES = 2;
+// Cleaning a much longer title would freeze n8n Werk for seconds.
+const MAX_TITLE = 2_000;
 const GROUPS: Record<Action, Group> = {import: 'start', skip: 'later', archive: 'closed', pause: 'gone', wait: 'check'};
+
+const cleanTitle = (t: string) => t.replace(/\\([^\w\s])|\\(_)/g, '$1$2').replace(/<\/?code>/g, '').replace(/\[([^\]]+)\]\(https?:[^)]*\)/g, '$1');
+export const titleOf = (value: unknown) => cleanTitle(String(value ?? '').slice(0, MAX_TITLE)).trim() || 'Untitled';
 
 export const noGroups = (): Record<Group, Task[]> => ({start: [], board: [], later: [], closed: [], gone: [], check: []});
 export const defaultIn = (projects: Project[], {defaultProject}: Settings) => projects.find(p => p.name === defaultProject);
