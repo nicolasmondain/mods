@@ -59,7 +59,7 @@ Create a file named `notion-dev-sync.json` in the mods folder, next to the mod's
 | `ready` | The statuses of a task you can start. |
 | `closed` | The statuses of a finished task. |
 | `ignore` | Optional. A task with one of these values is never to start. |
-| `startedElsewhere` | Optional. Another app where you start tasks: a task is not to start when this file has its Notion link. |
+| `startedElsewhere` | Optional. Another app where you start tasks: a task is not to start when this file has the ID of its page, in a link or not. |
 
 To find the two addresses, ask an agent in n8n Werk, with a link to your database: "Give me the `collection://` address of this Notion database, and my own `user://` address."
 
@@ -79,7 +79,7 @@ The file is read at each check. When something is wrong in it, the page says wha
 - `mcp.read`: read Notion, with `notion-query-data-sources` and `notion-fetch` only.
 - `workspace.read`: list your projects and their threads.
 
-The title, status and address of each task, and your choices, are kept in the data of n8n Werk, closed and removed tasks included. If you are signed in to an n8n Werk account, its sync copies them there too. In the file of `startedElsewhere`, the mod only looks for Notion links.
+The title, status and address of each task, the value that made it ignored, and your choices, are kept in the data of n8n Werk, closed and removed tasks included. If you are signed in to an n8n Werk account, its sync copies them there too. In the file of `startedElsewhere`, the mod only looks for page IDs.
 
 ## Tests
 

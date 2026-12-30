@@ -58,19 +58,17 @@ function readPage(text: string, db: Database, me: string): {reason: Gone; status
   try { p = JSON.parse(text.split('<properties>', 2)[1]?.split('</properties>', 1)[0] ?? ''); } catch { return {reason: 'unknown'}; }
   const status = String(p[db.status] ?? '');
   if (db.closed.includes(status)) return {reason: 'closed', status};
-  // In another database the properties have other names: they don't say who has the task.
-  const database = /<parent-data-source url="([^"]+)"/.exec(text)?.[1] ?? db.url;
+  // Outside its database the properties have other names: they don't say who has the task.
+  const here = text.includes(`<parent-data-source url="${db.url}"`);
   const mine = JSON.stringify(p[db.person] ?? '').includes(me);
-  return {reason: mine || database !== db.url ? 'left-database' : 'reassigned', status};
+  return {reason: here && !mine ? 'reassigned' : 'left-database', status};
 }
 
-/** The tasks another app has: the pages its file links to. */
-function linkedPages(file: string): Set<string> {
-  const text = readFileSync(file.replace(/^~(?=[\\/])/, () => homedir()), 'utf8').replaceAll('\\/', '/');
-  const urls = text.match(/https:\/\/[^"'\\\s<>()[\],]*notion\.(?:so|site|com)[^"'\\\s<>()[\],]*/g) ?? [];
-  // In a link copied from a side peek, `p` is the page and the rest is what is behind it.
-  const page = (url: string) => pageId(/[?&]p=([0-9a-f-]{32,36})/i.exec(url)?.[1] ?? url.replace(/[.;:!]+$/, ''));
-  return new Set(urls.map(page).filter((x): x is string => !!x));
+/** The tasks another app has: the page IDs in its file, in a link or not. */
+function pagesIn(file: string): Set<string> {
+  const text = readFileSync(file.replace(/^~(?=[\\/])/, () => homedir()), 'utf8').toLowerCase();
+  const ids = text.match(/[0-9a-f]{8}(-?)(?:[0-9a-f]{4}\1){3}[0-9a-f]{12}(?![0-9a-f])/g) ?? [];
+  return new Set(ids.map(id => id.replaceAll('-', '')));
 }
 
 let stop = () => {};
@@ -128,14 +126,13 @@ export default {
         const open = new Map(lists.flat().map(t => [t.id, t]));
         let started = new Set<string>(), warning: string | undefined;
         if (startedElsewhere) {
-          try { started = linkedPages(startedElsewhere.file); }
+          try { started = pagesIn(startedElsewhere.file); }
           catch { warning = `The file of ${startedElsewhere.name} could not be read: tasks already started there may be listed here.`; }
         }
         for (const t of open.values()) known[t.id] = {...t, missing: 0};
         for (const k of Object.values(known)) {
-          if (stopped) return;
           // Once it is sure that a page is gone, only the open list can bring it back: it is not read again.
-          if (open.has(k.id) || decideGone(k).action !== 'wait') continue;
+          if (stopped || open.has(k.id) || decideGone(k).action !== 'wait') continue;
           const seen = await inspect(k, current);
           known[k.id] = {...k, reason: seen.reason, status: seen.status || k.status, missing: seen.reason === 'unknown' ? k.missing : k.missing + 1};
         }

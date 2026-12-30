@@ -21,7 +21,7 @@ export type Settings = {
   /** The name of a Werk project. */
   defaultProject: string;
   databases: Record<string, Database>;
-  /** Another app that starts tasks too: the Notion links in its file are the tasks it has. */
+  /** Another app that starts tasks too: the Notion pages named in its file are the tasks it has. */
   startedElsewhere?: {name: string; file: string};
 };
 
@@ -46,14 +46,15 @@ export function readSettings(file: string): Settings {
   const needTexts = (part: any, path: string, names: string[]) => names.forEach(name => need(isText(part?.[name]), path + name, 'a text'));
 
   needTexts(s, '', ['defaultProject']);
-  need(/^user:\/\/\S+$/.test(s.me), 'me', 'an address that starts with user://');
+  // Notion takes an ID without its dashes, but writes them in its answers.
+  need(/^user:\/\/(?!.*[0-9a-f]{32})\S+$/.test(s.me), 'me', 'an address that starts with user://, with its dashes');
   const databases = Object.entries<any>(s.databases ?? {});
   need(databases.length > 0, 'databases', 'a group of at least one database');
 
   for (const [key, db] of databases) {
     const path = `databases.${key}.`;
     needTexts(db, path, ['label', 'title', 'person', 'status']);
-    need(/^collection:\/\/./.test(db.url), `${path}url`, 'an address that starts with collection://');
+    need(/^collection:\/\/(?!.*[0-9a-f]{32})\S+$/.test(db.url), `${path}url`, 'an address that starts with collection://, with its dashes');
     need(databases.find(([, other]) => other?.url === db.url)?.[1] === db, `${path}url`, 'used once: a database has one entry');
     for (const name of ['ready', 'closed']) need(isList(db[name]), path + name, 'a list of statuses');
     if (db.ignore) {

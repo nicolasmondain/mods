@@ -26,6 +26,7 @@ const save = settings => (settings ? writeFileSync(FILE, typeof settings === 'st
 const SHOP = 'id-of-shop';
 const PROJECTS = [{id: SHOP, name: 'shop'}, ...['website', 'docs', 'billing', 'mobile'].map(name => ({id: name, name}))];
 const idOf = n => String(n).padStart(32, '0');
+const dashed = n => idOf(n).replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
 const feature = (n, Stage = 'To do', kinds = []) => ({url: `https://www.notion.so/${idOf(n)}`, Summary: `Task ${n}`, Stage, Kind: JSON.stringify(kinds)});
 const request = n => ({url: `https://www.notion.so/${idOf(n)}`, Topic: `Request ${n}`, State: 'Approved'});
 const features = count => Array.from({length: count}, (_, i) => feature(i + 1));
@@ -47,7 +48,8 @@ async function start({threads = [], stored = new Map(), settings = SETTINGS, ...
           await werk.waitForPage;
           const {ok = true, database = 'collection://features', ...page} = werk.pages[id] ?? {Stage: 'Done'};
           if (!ok) return {ok, text: '', ...page};
-          return {ok, text: JSON.stringify({text: `<parent-data-source url="${database}"/>\n<properties>\n${JSON.stringify(page)}\n</properties>`})};
+          const parent = database && `<parent-data-source url="${database}"/>\n`;
+          return {ok, text: JSON.stringify({text: `${parent}<properties>\n${JSON.stringify(page)}\n</properties>`})};
         }
         await werk.waitFor;
         werk.queries.push(data);
@@ -189,12 +191,15 @@ test('a page that cannot be read is tried again, and is not an absence', async (
   assert.deepEqual(details(view(werk).groups.check), ['Feature · Page missing from the database, to be confirmed']);
 });
 
-test('a page moved to another database is not said to be given to someone else', async () => {
-  const werk = await start();
-  werk.features = [feature(2)];
-  werk.pages[idOf(1)] = {database: 'collection://elsewhere', Phase: 'To do', Assignee: ['user://me']};
-  await recheck(werk);
-  assert.deepEqual(details(view(werk).groups.check), ['Feature · Page missing from the database, to be confirmed']);
+test('a page moved out of its database is not said to be given to someone else', async () => {
+  for (const database of ['collection://elsewhere', '']) {
+    const werk = await start();
+    werk.features = [feature(2)];
+    werk.pages[idOf(1)] = {database, Phase: 'To do', Assignee: ['user://me']};
+    await recheck(werk);
+    assert.deepEqual(details(view(werk).groups.check), ['Feature · Page missing from the database, to be confirmed'], database || 'in no database');
+    mod.onStop();
+  }
 });
 
 test('a task that came back and leaves again is read again', async () => {
@@ -227,16 +232,16 @@ test('a list longer than one answer of Notion is read to its end', async () => {
   assert.deepEqual(buttons(werk), {[SHOP]: '101 Notion tasks'});
 });
 
-test('a link to a task is found however the other app writes it', async () => {
+test('a started task is found however the other app writes its page', async () => {
   const settings = {...SETTINGS, startedElsewhere: {name: 'Other app', file: '~/links.txt'}};
   for (const link of [
-    `"https://www.notion.so/Task-1-${idOf(1)}?pvs=4"`,
     `[Task 1](https://www.notion.so/Task-1-${idOf(1)})`,
-    `<https://www.notion.so/${idOf(1)}>`,
-    `Started: https://www.notion.so/${idOf(1)}.`,
-    `"https:\\/\\/www.notion.so\\/${idOf(1)}"`,
+    `<https://www.notion.so/${idOf(1)}|Task 1>`,
     `https://www.notion.so/${idOf(9)}?v=${idOf(8)}&p=${idOf(1)}&pm=s`,
+    `https://www.notion.so/${idOf(1)}?p=${idOf(9)}&pm=s`,
     `https://www.notion.so/${idOf(1)},https://www.notion.so/${idOf(9)}`,
+    `{"page": "${dashed(1)}"}`,
+    `tasks/${idOf(1)}-draft.md`,
   ]) {
     writeFileSync(join(home, 'links.txt'), link);
     assert.deepEqual(chosen(await start({settings})), {'Task 2': 'shop'}, link);
@@ -312,22 +317,21 @@ test('choosing a task in the list opens its Notion page and nothing else', async
 });
 
 test('a list stays within the limits of n8n Werk, and says when it is cut', async () => {
-  const long = {...feature(1), Summary: 'x'.repeat(5_000)};
+  const long = {...feature(1), Summary: '\\_'.repeat(5_000)};
   const werk = await start({features: [long, ...features(52).slice(1)]});
   await werk.methods.list({projectId: SHOP});
   const [{message, options}] = werk.lists;
   assert.equal(options.length, 50);
   assert.match(message, /first 50 of 52/);
-  assert.equal(options[0].label, 'x'.repeat(119) + '…');
-  assert.equal(view(werk).groups.start[0].title.length, 2_000);
+  assert.equal(options[0].label, '_'.repeat(119) + '…');
+  assert.equal(view(werk).groups.start[0].title.length, 1_000);
 });
 
 test('a task with a card is in no list, has the project of its card and opens it', async () => {
   const werk = await start({threads: [{id: 'card', workspaceId: 'website'}]});
   assert.equal(werk.methods.attach({id: idOf(1), threadId: 'nowhere'}).ok, false);
   assert.equal(werk.methods.attach({id: idOf(9), threadId: 'card'}).ok, false);
-  const dashed = idOf(1).replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
-  assert.deepEqual(werk.methods.attach({id: dashed, threadId: 'card'}), {ok: true});
+  assert.deepEqual(werk.methods.attach({id: dashed(1), threadId: 'card'}), {ok: true});
   assert.deepEqual(chosen(werk), {'Task 2': 'shop'});
   assert.deepEqual(buttons(werk), {[SHOP]: '1 Notion task'});
   assert.equal(choose(werk, 1, 'billing').ok, false);
@@ -415,6 +419,11 @@ test('each database is read with its own names, from the settings', async () => 
   ]);
   assert.deepEqual(werk.queries.map(q => q.filter.filters[1].value.map(v => v.value)), [['Done', 'Dropped'], ['Built']]);
   assert.deepEqual(details(view(werk).groups.start), ['Feature · To do', 'Feature · To do', 'Request · Approved']);
+
+  werk.requests = [];
+  werk.pages[idOf(7)] = {database: 'collection://requests', State: 'Built'};
+  await recheck(werk);
+  assert.deepEqual(details(view(werk).groups.closed), ['Request · Closed in Notion: Built']);
 });
 
 test('without settings, nothing is asked to Notion and the page names the file to create', async () => {
@@ -439,6 +448,8 @@ test('a mistake in the settings is named, and the list stays as it was', async (
   for (const [settings, said] of [
     ['{"me": ', /could not be read/],
     [{...SETTINGS, me: 'me@example.com'}, /"me" must be an address that starts with user:/],
+    [{...SETTINGS, me: `user://${idOf(1)}`}, /"me" must be .* with its dashes/],
+    [{...SETTINGS, databases: {feature: {...db, url: `collection://${idOf(1)}`}}}, /"databases\.feature\.url" must be .* with its dashes/],
     [{...SETTINGS, databases: {}}, /"databases" must be/],
     [{...SETTINGS, databases: {feature: {...db, url: 'https://www.notion.so/features'}}}, /"databases\.feature\.url" must be an address that starts with collection:/],
     [{...SETTINGS, databases: {feature: {...db, ready: []}}}, /"databases\.feature\.ready" must be/],
