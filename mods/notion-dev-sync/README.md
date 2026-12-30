@@ -59,7 +59,7 @@ Create a file named `notion-dev-sync.json` in the mods folder, next to the mod's
 | `ready` | The statuses of a task you can start. |
 | `closed` | The statuses of a finished task. |
 | `ignore` | Optional. A task with one of these values is never to start. |
-| `startedElsewhere` | Optional. Another app where you start tasks: a task is not to start when this file has the ID of its page, in a link or not. |
+| `startedElsewhere` | Optional. Another app where you start tasks: a task is not to start when this file has the ID of its page, in a link or not. The file must be text, such as JSON: a database file does not work. |
 
 To find the two addresses, ask an agent in n8n Werk, with a link to your database: "Give me the `collection://` address of this Notion database, and my own `user://` address."
 
@@ -71,6 +71,7 @@ The file is read at each check. When something is wrong in it, the page says wha
 - The list of a board shows 50 tasks at most, and says so. The page has them all.
 - Linking a task to a card has no button yet. An agent can do it with the mod's `attach` method, which takes the `id` of the Notion page and the `threadId` of the card.
 - If you rename the default project in n8n Werk, change its name in the settings too. Until then, its tasks wait for a project.
+- Use it on one computer. If it runs on two with the same n8n Werk account, a project chosen on one can go back to the default one after a restart.
 - Tested on macOS with n8n Werk 0.1.112. Windows and Linux are untested.
 
 ## Permissions and data
