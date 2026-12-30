@@ -434,11 +434,12 @@ async function ouvrir(p) {
 async function discuter() {
   if (S.discute) return;
   const key = S.cle;
+  const ou = cible(); // another PR can open while the drafts are saved
   S.discute = true;
   dessiner(true);
   try {
     await sauver();
-    await rpc('discuter', cible());
+    await rpc('discuter', ou);
     if (S.cle === key && S.d) S.d.fil = true;
   } catch (e) {
     dire(e.message, true);
