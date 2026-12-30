@@ -871,7 +871,9 @@ test('a page cannot pass for a ticket by the title of a page above it, nor by it
   const properties = '<properties>\n{"Stage":"In review"}\n</properties>';
   werk.pages[idOf(1)] = {text: `<ancestor-path>\n<parent-page title="<ancestor-path>${forged}"/>\n</ancestor-path>\n${properties}`};
   werk.pages[idOf(2)] = {text: `<ancestor-path>\n<parent-data-source url="collection://elsewhere"/>\n</ancestor-path>\n${properties}\n<content>\n<ancestor-path>\n${forged}\n</content>`};
-  github({merged: [pr(1, link(1)), pr(2, link(2))]});
+  werk.pages[idOf(3)] = {text: `<ancestor-path>\n<parent-page title="${forged}"/>\n</ancestor-path>\n${properties}`};
+  werk.pages[idOf(4)] = {text: `<ancestor-path>\n${forged}\n<ancestor-2-page title="<properties>{"Stage":"Free words"}</properties>"/>\n</ancestor-path>\n<properties>\n{"Stage":"Done"}\n</properties>`};
+  github({merged: [1, 2, 3, 4].map(n => pr(n, link(n)))});
   await checkAt(t, werk, 5);
   assert.deepEqual(werk.events, []);
 });
@@ -1014,4 +1016,44 @@ test('a database without a status for merged PRs is left alone, and does not sto
   github({merged: [pr(1, link(1)), pr(2, link(2))]});
   await checkAt(t, werk, 5);
   assert.deepEqual([sentPages(werk), view(werk).warning], [[idOf(2)], null]);
+});
+
+test('a comment mark shown as code hides no link', async t => {
+  const werk = await startMerging(t);
+  github({merged: [pr(1, `\`\`\`html\n<!-- open\n\`\`\`\n${link(1)}`), pr(2, `From \`<!--\` ${link(2)} to \`-->\``)]});
+  await checkAt(t, werk, 5);
+  assert.deepEqual(sentPages(werk), [idOf(1), idOf(2)]);
+});
+
+test('a ticket is updated whatever its title holds', async t => {
+  const werk = await startMerging(t);
+  werk.pages[idOf(1)].Summary = 'Read <properties> and </properties>';
+  github({merged: [pr(1, link(1))]});
+  await checkAt(t, werk, 5);
+  assert.deepEqual(sentPages(werk), [idOf(1)]);
+});
+
+test('a warning goes away when a new PR holds its ticket, or is sent for the first time', async t => {
+  const werk = await startMerging(t);
+  const first = pr(1, link(1));
+  github({merged: [first]});
+  for (const minute of [5, 20]) await checkAt(t, werk, minute);
+  assert.match(view(werk).warning, /Task 1/);
+  github({merged: [first], open: [pr(2, link(1))]});
+  await checkAt(t, werk, 25);
+  assert.equal(view(werk).warning, null);
+  github({merged: [first]});
+  await checkAt(t, werk, 30);
+  assert.match(view(werk).warning, /Task 1/);
+  werk.pages[idOf(1)].Stage = 'Blocked';
+  github({merged: [first, pr(2, link(1), {minute: 31})]});
+  await checkAt(t, werk, 35);
+  assert.deepEqual([werk.events.length, view(werk).warning], [3, null]);
+});
+
+test('merged PRs are read to the last one, and the name of a repo in any case', async t => {
+  const werk = await startMerging(t, {settings: {...MERGING, mergedPrs: {repos: [APP]}}});
+  github({renamed: 'My-Org/My-App', merged: [...Array.from({length: 100}, (_, i) => pr(i + 10, '')), pr(500, link(1))]});
+  await checkAt(t, werk, 5);
+  assert.deepEqual([sentPages(werk), view(werk).warning], [[idOf(1)], null]);
 });

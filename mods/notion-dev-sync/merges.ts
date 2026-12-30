@@ -44,7 +44,10 @@ function pagesOf(text: string): string[] {
 }
 
 /** A PR without its hidden comments. One that is never closed hides the rest, when it starts a line. */
-const shown = (body: string | null) => (body ?? '').replace(/<!--[\s\S]*?-->/g, '').replace(/^ {0,3}<!--[\s\S]*/m, '');
+const shown = (body: string | null) => (body ?? '')
+  // A mark shown as code starts no comment.
+  .replace(/```[\s\S]*?```|`[^`\n]*`/g, code => code.replace(/<!--|-->/g, ''))
+  .replace(/<!--[\s\S]*?-->/g, '').replace(/^ {0,3}<!--[\s\S]*/m, '');
 
 export function watchMerges(ctx: any, readPage: (id: string) => Promise<Page>) {
   const children = new Set<ReturnType<typeof spawn>>();
@@ -122,13 +125,14 @@ export function watchMerges(ctx: any, readPage: (id: string) => Promise<Page>) {
     for (const m of merges) delete m.missing;
 
     // The parent comes first in the path. Further on are titles, where anyone can write the address of a database.
-    const [head, rest] = text.split('<properties>', 2);
+    // The real tags have a line of their own, which a title cannot have.
+    const [head, rest] = text.split('\n<properties>\n', 2);
     const path = (head.split('<ancestor-path>')[1] ?? '').trimStart();
     const db = Object.values(databases).find(({url}) => path.startsWith(`<parent-data-source url="${url}"`));
     if (rest === undefined && !head.includes('<database ')) return;
     if (!db?.merged) return void finish(merges);
     let properties: Record<string, unknown>;
-    try { properties = JSON.parse(rest.split('</properties>', 1)[0]); } catch { return; }
+    try { properties = JSON.parse(rest.split('\n</properties>', 1)[0]); } catch { return; }
 
     const status = String(properties[db.status] ?? '');
     const target = db.merged.status;
@@ -157,7 +161,6 @@ export function watchMerges(ctx: any, readPage: (id: string) => Promise<Page>) {
     const store = () => ctx.storage.set('merges', stored);
     // Before GitHub is asked: a first read that fails must not move the date the repo starts from.
     store();
-    if (!wanted.length) late.clear();
 
     try {
       await findMerges(stored);
@@ -195,8 +198,8 @@ export function watchMerges(ctx: any, readPage: (id: string) => Promise<Page>) {
             ],
           });
         }
-        if (merges.every(m => m.done)) late.delete(page);
-        else if (left.some(m => m.tries > 1)) late.set(page, `The PR of "${title}" is merged, but its status in Notion is still not "${target}". Check the bot that writes it, or change it by hand: https://www.notion.so/${page}`);
+        if (merges.every(m => m.done) || (left.length && left.every(m => m.tries < 2))) late.delete(page);
+        else if (left.length) late.set(page, `The PR of "${title}" is merged, but its status in Notion is still not "${target}". Check the bot that writes it, or change it by hand: https://www.notion.so/${page}`);
       }
       failure = '';
     } catch (e: any) {

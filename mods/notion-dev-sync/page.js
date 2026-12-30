@@ -79,7 +79,11 @@ function tell(...problems) {
   const focused = $('problem').contains(document.activeElement) && document.activeElement.href;
   // The split keeps each address, at the odd places.
   $('problem').replaceChildren(...text.split(/(https:\/\/\S+)/).map((part, i) => (i % 2 ? el('a', {href: part}, part) : part)));
-  if (focused) [...$('problem').querySelectorAll('a')].find(a => a.href === focused)?.focus({preventScroll: true});
+  const again = focused && [...$('problem').querySelectorAll('a')].find(a => a.href === focused);
+  if (!again) return;
+  // The box scrolls to the link, the page does not move.
+  again.focus({preventScroll: true});
+  $('problem').scrollTop = again.offsetTop - 40;
 }
 
 function draw({at, error, warning, reading, projects, groups}) {
