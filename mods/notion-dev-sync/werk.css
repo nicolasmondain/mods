@@ -1,17 +1,16 @@
 /* Werk's own controls, for the pages of mods. The kit Werk gives to mods (.werk-btn, .werk-input…) differs from what
    the app uses, so this sheet sets it right, after components/ui and menu-styles.ts of n8n Werk v0.1.114.
+   The hover and the focus ring are the tokens n8n Werk injects since 0.1.115.
    The same file is in each mod that has a page, as a mod is copied on its own: change them all together. */
 :root {
-  --werk-hover: rgb(0 0 0 / 5%);
+  --werk-hover: var(--color-floor-hover);
   --werk-input: rgb(0 0 0 / 20%);
   --werk-fill: transparent;
-  --werk-ring: rgb(0 0 0 / 40%);
+  --werk-ring: var(--color-focus-ring);
 }
 :root[data-color-mode='dark'] {
-  --werk-hover: rgb(255 255 255 / 10%);
   --werk-input: rgb(255 255 255 / 20%);
   --werk-fill: rgb(255 255 255 / 6%);
-  --werk-ring: rgb(255 255 255 / 70%);
 }
 
 :is(button.werk-btn, input.werk-input, textarea.werk-textarea, select.werk-select, span.werk-badge, .werk-tabs, .werk-tab, input.werk-checkbox, input.werk-range) { box-sizing: border-box; }
@@ -73,12 +72,11 @@ details[open] > summary.werk-fold::before { rotate: 90deg; }
 
 /* Dropdown */
 select.werk-select {
-  --ring: rgb(0 0 0 / 40%);
-  --hover: rgb(0 0 0 / 5%);
+  --ring: var(--werk-ring);
+  --hover: var(--werk-hover);
   --chevron: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>');
   --check: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>');
 }
-:root[data-color-mode='dark'] select.werk-select { --ring: rgb(255 255 255 / 70%); --hover: rgb(255 255 255 / 10%); }
 
 select.werk-select, select.werk-select::picker(select) { appearance: base-select; }
 select.werk-select {

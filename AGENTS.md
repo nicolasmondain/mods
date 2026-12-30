@@ -7,7 +7,7 @@ A mod must look like n8n Werk itself. The reference is `docs/design-system.md` a
 1. Use a declarative view (`render`) when it is enough: n8n Werk draws it with its own components.
 2. Otherwise write a page, copy `werk.css` from another mod next to it, and load it **before** the page's own styles.
 
-`werk.css` is needed because the `.werk-*` classes n8n Werk gives to mods differ from the app: pink main buttons, other sizes, and the menu of the system for a dropdown.
+`werk.css` is needed because the `.werk-*` classes n8n Werk gives to mods differ from the app: other sizes, a badge with round corners, and the menu of the system for a dropdown. Since n8n Werk 0.1.115 the page of a mod also gets the Inter Variable font, the Lucide icons of `<werk-icon>` (160 names), and the tokens `--color-floor-hover`, `--color-focus-ring`, `--shadow-sm` and `--shadow-card-edge`: take them from there, never ship a font file, an icon the kit has, or a copy of their values.
 
 ## Controls
 
