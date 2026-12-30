@@ -586,6 +586,22 @@ for (const [lecture, lire] of [['the page', app => app.rpc.pr({repo: 'acme/app',
     for (const mot of ['Title: New title', 'head abc', 'Why it matters.']) assert.ok(contexte.includes(mot), mot);
   });
 
+test('two PRs keep their own thread and context, and a repo with no clone here gets no workspace', async () => {
+  const [une, deux] = [{repo: 'acme/app', number: 92}, {repo: 'acme/site', number: 93}];
+  const reponse = (number, title) => ({si: ['pullRequest(number:$num)', `"num":${number}`], data: {repository: {pullRequest: {...pr(number), title, body: '', baseRefName: 'main', headRefName: 'x', state: 'OPEN'}}}});
+  github(reponse(92, 'First PR'), reponse(93, 'Second PR'));
+  const app = demarrer();
+  for (const cible of [une, deux, une]) assert.ok((await app.rpc.discuter(cible)).ok);
+  assert.deepEqual(app.ouverts, ['fil-1', 'fil-2', 'fil-1']);
+  assert.deepEqual(app.fils.map(f => [f.groupKey, f.workspaceId]), [['acme/app#92', 'app'], ['acme/site#93', undefined]]);
+  for (const [id, cible, title] of [['fil-1', une, 'First PR'], ['fil-2', deux, 'Second PR']]) {
+    const contexte = app.contexte(id);
+    assert.ok(contexte.includes(`${cible.repo}#${cible.number}`) && contexte.includes(title), contexte);
+    const {pr: lue} = await lireTout(app, id);
+    assert.deepEqual([lue.repo, lue.number, lue.title], [cible.repo, cible.number, title]);
+  }
+});
+
 test('without an analysis, the thread starts from the description and stays within the limit', async () => {
   github({si: ['pullRequest(number:$num)', 'body baseRefName'], data: {repository: {pullRequest: {...pr(99), body: 'Why it matters. '.repeat(500), baseRefName: 'main', headRefName: 'x', state: 'OPEN'}}}});
   const app = demarrer();
