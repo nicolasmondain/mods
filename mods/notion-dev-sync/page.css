@@ -15,8 +15,9 @@ header button { flex: none; }
 .count { margin-left: 4px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .warning { color: var(--color-error-ink); overflow-wrap: anywhere; }
 /* Stays in view in a long list: it also says why a choice was refused. */
-#problem { position: sticky; top: 8px; z-index: 1; margin-top: 16px; padding: 8px 12px; border-radius: var(--radius-control); background: color-mix(in srgb, var(--color-error-ink) 12%, var(--color-canvas)); white-space: pre-line; }
+#problem { position: sticky; top: 8px; z-index: 1; max-height: 124px; overflow-y: auto; margin-top: 16px; padding: 8px 12px; border-radius: var(--radius-control); background: color-mix(in srgb, var(--color-error-ink) 12%, var(--color-canvas)); white-space: pre-line; }
 #problem:empty { display: none; }
+#problem a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 
 section { margin-top: 32px; }
 section > .detail { margin-top: 4px; }

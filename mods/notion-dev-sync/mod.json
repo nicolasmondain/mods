@@ -1,13 +1,15 @@
 {
   "id": "notion-dev-sync",
   "name": "Notion Dev",
-  "description": "Every 5 minutes, reads the Notion tasks assigned to you. Choose the Werk project of each one to start, and open a project's list from the top of its board. Writes nothing in Notion and starts nothing.",
+  "description": "Every 5 minutes, reads the Notion tasks assigned to you. Choose the Werk project of each one to start, and open a project's list from the top of its board. When a PR is merged, it can ask a bot to update its task.",
   "icon": "list-checks",
   "host": "host.ts",
   "permissions": [
     "ui.slots",
     "mcp.read",
-    "workspace.read"
+    "workspace.read",
+    "bots.triggers",
+    "network"
   ],
   "mcp": {
     "notion": [
