@@ -8,7 +8,7 @@ const GROUPES = {statut: 'By status', depot: 'By repo'};
 const DECISIONS = {COMMENT: 'Comment', APPROVE: 'Approve', REQUEST_CHANGES: 'Request changes'};
 const ETATS = {APPROVED: ['Approved', 'good'], CHANGES_REQUESTED: ['Changes requested', 'bad'], COMMENTED: ['Commented', ''], DISMISSED: ['Dismissed', ''], PENDING: ['Pending', 'warn']};
 
-const S = {prs: [], groupe: 'statut', filtre: 'tout', replies: new Set(), choix: [], gens: {personnes: [], equipes: [], erreurs: [], lecture: true}, cherche: '', chargement: false, erreur: '', cle: null, d: null, onglet: 'commentaires', vue: 'conversation', fichiers: null, deux: false, checksPlies: false, fenetre: false, retour: '', edition: new Set(), occupe: false};
+const S = {prs: [], moi: '', groupe: 'statut', filtre: 'tout', replies: new Set(), choix: [], gens: {personnes: [], equipes: [], erreurs: [], lecture: true}, cherche: '', chargement: false, erreur: '', cle: null, d: null, onglet: 'commentaires', vue: 'conversation', fichiers: null, deux: false, checksPlies: false, fenetre: false, retour: '', edition: new Set(), occupe: false};
 
 // --- Small helpers ---------------------------------------------------------------------------------------------------
 
@@ -211,12 +211,19 @@ function diff(patch, {fin, cible, fils = [], deux = false} = {}) {
 
 const cle = p => `${p.repo}#${p.number}`;
 
+/** How my review was requested. A tooltip is not in the name of the row: a screen reader gets its text apart. */
+const badgesOrigine = o => o && [
+  o.direct && badge(o.direct),
+  o.equipe && badge([h('span', {title: o.infobulle || null}, o.equipe), o.infobulle && h('span', {class: 'lu'}, ` (${o.infobulle})`)]),
+];
+
 function carte(p) {
   return h('button', {type: 'button', class: 'pr', 'data-cle': cle(p), 'aria-current': String(S.cle === cle(p)), onclick: () => ouvrir(p)},
     h('b', null, p.title),
     h('small', null, `${S.groupe === 'depot' ? '' : `${p.repo.split('/')[1]} `}#${p.number}`, h('span', null, p.author), h('span', null, quand(p.updatedAt))),
     h('small', null,
       S.groupe === 'depot' && badge(STATUTS[p.status], p.status === 'encours' ? 'warn' : ''),
+      badgesOrigine(R.origine(p.demande, S.gens, S.moi)),
       p.comments > 0 && badge(s(p.comments, 'comment')),
       p.analysee && badge(p.analyseAJour ? 'Analyzed' : 'Outdated analysis'),
       h('span', {class: 'plus'}, `+${p.additions}`), h('span', {class: 'moins'}, `−${p.deletions}`)));
@@ -268,7 +275,8 @@ async function chargerGens(p) {
     S.gens = {...S.gens, erreurs: [e.message], lecture: false};
   }
   suivreGens();
-  if (S.choix.length) dessinerPrs(); // without a choice, the squads change nothing in the list
+  dessinerPrs();
+  if (S.d) $('origine').replaceWith(ligneOrigine()); // alone: a text being typed in the header stays
 }
 
 /** The field that suggests squads and people, then the chosen ones, each with a button to remove it. */
@@ -394,7 +402,7 @@ async function charger() {
   S.erreur = '';
   etat(true);
   try {
-    S.prs = (await rpc('liste')).prs;
+    ({prs: S.prs, moi: S.moi} = await rpc('liste'));
   } catch (e) {
     S.erreur = e.message;
   }
@@ -493,6 +501,12 @@ function barreOnglets() {
     pr.state === 'OPEN' && h('div', {class: 'revue', onkeydown: touchesRevue, onfocusout: quitterRevue}, revue()));
 }
 
+/** How my review was requested, in full. Hidden without a request: the squads can still change it. */
+function ligneOrigine() {
+  const o = R.origine(S.d.pr.demande, S.gens, S.d.moi);
+  return h('p', {id: 'origine', class: o && 'ref', hidden: !o}, o?.phrase);
+}
+
 /** Draws the PR. `garde`: its body stays as it is, and so does the place of the reader. */
 function dessiner(garde = false) {
   const {pr} = S.d;
@@ -508,6 +522,7 @@ function dessiner(garde = false) {
         h('button', {type: 'button', class: 'action', title: 'Reload', 'aria-label': 'Reload', 'data-cle': 'recharger', disabled: S.occupe, onclick: () => ouvrir(cible())}, icone('refresh-cw', 12))),
       h('h2', {tabindex: '-1'}, pr.title),
       h('p', {class: 'ref'}, h('code', null, `#${pr.number}`), h('code', null, pr.headRefName), 'into', h('code', null, pr.baseRefName), `· ${pr.repo} · ${pr.author?.login ?? 'ghost'}`),
+      ligneOrigine(),
       bande(pr),
       pr.mergeable === 'CONFLICTING' && h('div', {class: 'note erreur row'}, icone('alert-circle', 14), h('span', {class: 'grow'}, `This branch has conflicts with ${pr.baseRefName}. Resolve them before merging.`))),
     barreOnglets(), corps);
@@ -1059,8 +1074,9 @@ window.addEventListener('pagehide', () => void sauver());
 $('detail').append(h('div', {class: 'werk-empty', style: 'height:60vh'}, 'Pick a review from the list.'));
 dessinerListe();
 void chargerGens({});
-rpc('liste', {cache: true}).then(({prs, vue}) => {
+rpc('liste', {cache: true}).then(({prs, moi, vue}) => {
   S.prs = prs;
+  S.moi = moi;
   if (vue.filtre in FILTRES) S.filtre = vue.filtre;
   if (vue.groupe in GROUPES) S.groupe = vue.groupe;
   S.replies = new Set(vue.replies);

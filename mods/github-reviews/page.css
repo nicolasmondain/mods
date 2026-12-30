@@ -38,7 +38,7 @@ button.werk-tab:focus-visible,.puces button:focus-visible,.pr:focus-visible,.act
 .gens [role=option]{display:flex;align-items:center;gap:8px;min-height:30px;padding:4px 8px;border-radius:var(--radius-xs);color:var(--color-ink);font-size:12.5px;cursor:pointer;scroll-margin-top:28px}
 .gens [aria-selected=true]{background:var(--color-selected,var(--color-surface-strong))}
 .gens b{font-weight:500;flex:none;max-width:65%}
-.gens b,.gens .grow,.puces .werk-badge>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gens b,.gens .grow,.puces .werk-badge>span,.pr .werk-badge>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gens [role=option] .muted{font-size:11.5px}
 .gens [role=status]:not(:empty){padding:8px;display:grid;gap:4px;font-size:11.5px;overflow-wrap:anywhere}
 .gens [role=listbox]:not(:empty)+[role=status]:not(:empty){margin-top:4px;border-top:1px solid var(--color-hairline-soft)}
@@ -61,6 +61,7 @@ button.werk-tab:focus-visible,.puces button:focus-visible,.pr:focus-visible,.act
 .pr[aria-current=true]{background:var(--color-selected,var(--color-surface-strong))}
 .pr b{display:block;font-weight:500;color:var(--color-ink);overflow-wrap:anywhere}
 .pr small{display:flex;gap:6px;align-items:center;flex-wrap:wrap;color:var(--color-muted);font-size:12px;line-height:16px;margin-top:4px}
+.pr .werk-badge{position:relative;max-width:100%;line-height:1.4}
 .pr :is(.plus,.moins){font-family:var(--font-mono)}
 
 #detail{--marge:24px;--onglets:33px;--fiche:44px;height:100vh;overflow:auto;min-width:0}
@@ -79,6 +80,7 @@ button.werk-tab:focus-visible,.puces button:focus-visible,.pr:focus-visible,.act
 .action{display:inline-flex;align-items:center;gap:4px;min-height:24px;padding:4px 8px;border:0;border-radius:4px;background:var(--color-surface);color:var(--color-muted-soft);font-size:11px;font-weight:500;line-height:16px;cursor:pointer}
 .action:hover{background:var(--survol);color:var(--color-ink);text-decoration:none}
 .ref{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;font-size:11px;color:var(--color-muted-soft)}
+#origine{overflow-wrap:anywhere}
 .ref code{font-size:11px;overflow-wrap:anywhere}
 .bande{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;max-width:560px;margin-top:4px}
 .bande>div{min-width:0;padding:6px 8px;border-radius:4px;background:var(--color-surface)}
