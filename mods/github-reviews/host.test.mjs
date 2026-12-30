@@ -618,6 +618,21 @@ test('the analysis of the mod tells the agent why, how and what to review closel
   assert.equal((await lireTout(app)).claude.upToDate, false);
 });
 
+test('after GitHub fails, the button works again, and the tool returns the error', async () => {
+  const cible = {repo: 'acme/app', number: 95};
+  const panne = {si: ['pullRequest(number:$num)'], data: null, errors: [{message: 'GitHub is down.'}]};
+  github(panne);
+  const app = demarrer();
+  assert.deepEqual(await app.rpc.discuter(cible), {ok: false, erreur: 'GitHub is down.'});
+  assert.deepEqual([app.fils, app.ouverts], [[], []]);
+  github(ouverte(95));
+  const {ok, erreur} = await app.rpc.discuter(cible);
+  assert.ok(ok, erreur);
+  assert.deepEqual(app.ouverts, ['fil-1']);
+  github(panne);
+  assert.deepEqual(await app.outils.pr_context.run({}, {threadId: 'fil-1'}), {error: 'GitHub is down.'}); // three errors thrown turn the mod off
+});
+
 test('without an analysis, the thread starts from the description and stays within the limit', async () => {
   github({si: ['pullRequest(number:$num)', 'body baseRefName'], data: {repository: {pullRequest: {...pr(99), body: 'Why it matters. '.repeat(500), baseRefName: 'main', headRefName: 'x', state: 'OPEN'}}}});
   const app = demarrer();
