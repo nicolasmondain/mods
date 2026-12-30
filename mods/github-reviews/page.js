@@ -3,7 +3,7 @@ const mod = window.n8nWerkMod;
 const R = Regles;
 const $ = id => document.getElementById(id);
 const STATUTS = {encours: 'Draft to send', demandee: 'To review'};
-const FILTRES = {tout: 'All', ...STATUTS};
+const FILTRES = {tout: 'All', ...STATUTS, sortie: 'Removed'};
 const GROUPES = {statut: 'By status', depot: 'By repo'};
 const DECISIONS = {COMMENT: 'Comment', APPROVE: 'Approve', REQUEST_CHANGES: 'Request changes'};
 const ETATS = {APPROVED: ['Approved', 'good'], CHANGES_REQUESTED: ['Changes requested', 'bad'], COMMENTED: ['Commented', ''], DISMISSED: ['Dismissed', ''], PENDING: ['Pending', 'warn']};
@@ -244,7 +244,8 @@ function groupe(name, list) {
 function dessinerPrs() {
   const words = S.cherche.toLowerCase().split(/\s+/).filter(Boolean);
   const authors = R.auteurs(S.choix, S.gens);
-  const kept = S.prs.filter(p => (S.filtre === 'tout' || p.status === S.filtre) && (!authors || authors.has(p.author)) && words.every(w => `${p.title} ${p.repo} #${p.number} ${p.author}`.toLowerCase().includes(w)));
+  const side = S.prs.filter(p => p.sortie === (S.filtre === 'sortie')); // the removed PRs only show under Removed
+  const kept = side.filter(p => (!(S.filtre in STATUTS) || p.status === S.filtre) && (!authors || authors.has(p.author)) && words.every(w => `${p.title} ${p.repo} #${p.number} ${p.author}`.toLowerCase().includes(w)));
   const groups = new Map(S.groupe === 'statut' ? Object.values(STATUTS).map(n => [n, []]) : []);
   const order = Object.keys(STATUTS);
   if (S.groupe === 'depot') kept.sort((a, b) => a.repo.localeCompare(b.repo) || order.indexOf(a.status) - order.indexOf(b.status));
@@ -257,7 +258,7 @@ function dessinerPrs() {
   redessiner(box,
     ...(S.erreur ? [h('div', {class: 'note erreur'}, S.erreur)] : []),
     ...[...groups].filter(([, l]) => l.length).map(([name, l]) => groupe(name, l)),
-    ...(kept.length ? [] : [h('div', {class: 'werk-empty'}, S.chargement ? 'Loading from GitHub…' : S.prs.length ? 'No matching reviews.' : 'No reviews for now.')]),
+    ...(kept.length ? [] : [h('div', {class: 'werk-empty'}, S.chargement ? 'Loading from GitHub…' : side.length ? 'No matching reviews.' : 'No reviews for now.')]),
   );
   box.scrollTop = top;
 }
@@ -304,7 +305,7 @@ function champGens() {
   };
   /** Opens the suggestions, or redraws them. `garde`: the one to leave highlighted if it is still there. */
   const montrer = garde => {
-    const all = R.suggestions(S.gens, S.prs, S.choix, input.value);
+    const all = R.suggestions(S.gens, S.prs.filter(p => !p.sortie), S.choix, input.value);
     const groups = [['Squads', all.filter(x => estSquad(x.id))], ['People', all.filter(x => !estSquad(x.id))]].map(([name, l]) => [name, l.slice(0, LIGNES)]).filter(([, l]) => l.length);
     list = groups.flatMap(([, l]) => l);
     rows.replaceChildren(...groups.map(([name, l]) => h('div', {role: 'group', 'aria-labelledby': `gens-${name}`}, h('div', {role: 'presentation', id: `gens-${name}`, class: 'titre'}, name), l.map(option))));
@@ -506,9 +507,26 @@ function ligneOrigine() {
   return h('p', {id: 'origine', class: o && 'ref', hidden: !o}, o?.phrase);
 }
 
+/** Takes the open PR out of the list, or puts it back. Only the mod remembers it: nothing goes to GitHub. */
+async function sortir(sortie) {
+  const key = S.cle;
+  try {
+    await rpc('sortir', {...cible(), sortie});
+  } catch (e) {
+    return dire(e.message, true);
+  }
+  for (const p of S.prs) if (cle(p) === key) p.sortie = sortie;
+  dessinerPrs();
+  if (S.cle === key && S.d) { // another PR may be open by now
+    S.d.sortie = sortie;
+    dessiner(true);
+  }
+  dire(sortie ? 'Removed from the list. Find it under Removed.' : 'Put back in the list.');
+}
+
 /** Draws the PR. `garde`: its body stays as it is, and so does the place of the reader. */
 function dessiner(garde = false) {
-  const {pr} = S.d;
+  const {pr, sortie} = S.d;
   const [glyph, etat, ton] = ETAT[pr.isDraft ? 'DRAFT' : pr.state];
   const box = $('detail');
   const top = box.scrollTop;
@@ -519,6 +537,8 @@ function dessiner(garde = false) {
         h('button', {type: 'button', class: 'action', title: 'Talk about this PR with an agent that already knows it', 'data-cle': 'discuter', 'aria-disabled': String(!!S.discute), onclick: discuter}, icone('message-square', 11), S.discute ? 'Opening…' : S.d.fil ? 'Continue the thread' : 'Ask an agent'),
         pr.state === 'OPEN' && h('div', {class: 'revue', onkeydown: touchesRevue, onfocusout: quitterRevue}, revue()),
         h('a', {class: 'action', href: pr.url, 'data-cle': 'github'}, 'GitHub', icone('external-link', 11)),
+        // The second click of a double click would undo the first.
+        h('button', {type: 'button', class: 'action', 'data-cle': 'sortir', onclick: e => e.detail < 2 && sortir(!sortie)}, sortie ? 'Put back in list' : 'Remove from list'),
         h('button', {type: 'button', class: 'action', title: 'Reload', 'aria-label': 'Reload', 'data-cle': 'recharger', disabled: S.occupe, onclick: () => ouvrir(cible())}, icone('refresh-cw', 12))),
       h('h2', {tabindex: '-1'}, pr.title),
       h('p', {class: 'ref'}, h('code', null, `#${pr.number}`), h('code', null, pr.headRefName), 'into', h('code', null, pr.baseRefName), `· ${pr.repo} · ${pr.author?.login ?? 'ghost'}`),

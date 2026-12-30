@@ -21,6 +21,8 @@ Open **GitHub: reviews (given)** in the left rail and pick a PR.
 
 A PR that requests your review also says how: its row shows **Direct** when it is by name and **via Platform** when it is through your team Platform (**+1** for a second team of yours, **via a team** if GitHub does not say which), and its header spells it out: **Review requested from you directly**, **through Platform**, or both.
 
+To take a PR out of the list, open it and press **Remove from list**. To find it again, choose **Removed** in the status dropdown, open it and press **Put back in list**. **Removed** shows only the removed PRs that would otherwise still be in the list.
+
 To see only some authors, type in **Squad or person**. It suggests the teams and members of your GitHub organizations, and the other authors in the list. A squad keeps the PRs written by its members. You can choose several, and your choices are still there next time.
 
 Each PR has three tabs:
@@ -49,6 +51,8 @@ Pending comments stay visible to you alone until you send the review. **Editing 
 - The list reads up to 60 requested PRs and 60 reviewed PRs.
 - It reads up to 50 review requests per PR. Past that, only the team GitHub names for you is sure to show.
 - A PR you just reviewed stays out of the list for a minute, even if your review is requested again.
+- A removed PR stays out of the list until you put it back, even if your review is requested again. It still counts in the 60 PRs read.
+- Removing a PR changes nothing on GitHub: your review request and your pending review stay there.
 - Squads and people are read once a day, or when you press **Refresh**. If GitHub refuses an organization, the reason shows under the suggestions.
 - The analysis skips part of very large diffs, and says so.
 - When Adorno analyzes a PR again, its new comments replace the drafts. What you typed in a draft without adding it is dropped, unless the new analysis has that same draft.
@@ -65,7 +69,7 @@ Pending comments stay visible to you alone until you send the review. **Editing 
 
 The summary of the PR (title, branches, analyses or start of the description) goes to the model of its thread with each message, even when the agent reads nothing.
 
-The mod also runs `gh` and `claude` on your computer, and reads `~/.adorno` if it exists. It keeps the names, logins and teams of the members of your organizations in its own storage, on your computer, with the files you marked as viewed and, for each PR that has a thread, its title, branches and the start of its description. The analysis sends the PR's title, description and diff to Claude through your Claude Code account, and uses its quota or credit. Check that you may do this with private code, and that you may send it to the model of the thread too.
+The mod also runs `gh` and `claude` on your computer, and reads `~/.adorno` if it exists. It keeps the names, logins and teams of the members of your organizations in its own storage, on your computer, with the files you marked as viewed, the PRs you removed from the list and, for each PR that has a thread, its title, branches and the start of its description. The analysis sends the PR's title, description and diff to Claude through your Claude Code account, and uses its quota or credit. Check that you may do this with private code, and that you may send it to the model of the thread too.
 
 ## Tests
 

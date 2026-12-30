@@ -550,7 +550,7 @@ async function contexteComplet(r: Ref, offset: number): Promise<string> {
 export default {
   onStart(c: any) {
     ctx = c;
-    for (const [key, v] of Object.entries<any>(ctx.storage.all())) if (/^(pr|analyse|vus|fil):/.test(key) && v?.at < Date.now() - 60 * 86_400_000) ctx.storage.delete(key);
+    for (const [key, v] of Object.entries<any>(ctx.storage.all())) if (/^(pr|analyse|vus|fil|sortie):/.test(key) && v?.at < Date.now() - 60 * 86_400_000) ctx.storage.delete(key);
 
     // An error goes back to the page as plain text: three errors thrown in a row would turn the mod off.
     const handle = (name: string, fn: (p: any) => any) =>
@@ -587,7 +587,19 @@ export default {
       (loading ??= fetchList()
         .then(garder)
         .finally(() => (loading = null)));
-    handle('liste', async p => (p?.cache ? {prs: [], ...ctx.storage.get('liste'), vue: ctx.storage.get('vue') ?? {}} : refresh()));
+    const sortie = (key: string) => !!ctx.storage.get(`sortie:${key}`);
+    handle('liste', async p => {
+      const l = p?.cache ? {prs: [], ...ctx.storage.get('liste'), vue: ctx.storage.get('vue') ?? {}} : await refresh();
+      // Flagged here, not in the saved list: a PR can be removed while GitHub is being read.
+      return {...l, prs: l.prs.map((x: any) => ({...x, sortie: sortie(`${x.repo}#${x.number}`)}))};
+    });
+    // A PR removed from the list, or put back (`sortie` false). Never sent to GitHub.
+    handle('sortir', p => {
+      const key = `sortie:${ref(p).key}`;
+      if (p.sortie) ctx.storage.set(key, {at: Date.now()});
+      else ctx.storage.delete(key);
+      return {};
+    });
     handle('vue', p => {
       ctx.storage.set('vue', {filtre: String(p?.filtre), groupe: String(p?.groupe), replies: (p?.replies ?? []).map(String).slice(0, 100), choix: (p?.choix ?? []).map(String).slice(0, 100), deux: !!p?.deux});
       return {};
@@ -619,7 +631,7 @@ export default {
       const fil = !!filDe(r.key);
       if (fil) noterFil(r, pr);
       const moi = await me();
-      return {moi, pr: {...rest, repo: r.repo, mienne: pr.author?.login === moi, demande: demandeDe(pr, moi)}, review: review(r, pr), analyse: analyse(r, pr.headRefOid), fil, vus: ctx.storage.get(`vus:${r.key}`)?.fichiers ?? {}};
+      return {moi, pr: {...rest, repo: r.repo, mienne: pr.author?.login === moi, demande: demandeDe(pr, moi)}, review: review(r, pr), analyse: analyse(r, pr.headRefOid), fil, vus: ctx.storage.get(`vus:${r.key}`)?.fichiers ?? {}, sortie: sortie(r.key)};
     });
     // A file marked as viewed, with the version of its content (`sha`), or no longer (`sha` null). Never sent to GitHub.
     handle('vu', p => {
