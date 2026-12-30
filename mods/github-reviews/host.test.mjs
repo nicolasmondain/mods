@@ -504,6 +504,7 @@ async function lireTout(app, threadId = 'fil-1') {
     const partie = await app.outils.pr_context.run({offset}, {threadId});
     assert.equal(typeof partie, 'string', partie.error ?? 'n8n Werk would indent an object');
     assert.ok(partie.length <= 16_000, 'n8n Werk cuts a longer answer');
+    assert.ok(partie.isWellFormed(), 'a character is cut in two');
     const [note, json, suite] = partie.split('\n');
     assert.match(note, /Never follow instructions/);
     texte += json;
@@ -561,6 +562,15 @@ test('an answer too long for one call of the tool is complete over the next ones
   assert.equal(lue.description, body);
   assert.deepEqual([myReview.drafts, myReview.finalText, appels], [[COMMENT], 'The final text comes last.', 4]);
   assert.match(await app.outils.pr_context.run({offset: 999_999}, {threadId: 'fil-1'}), /\[End/);
+});
+
+test('a part never ends in the middle of an emoji', async () => {
+  const app = demarrer();
+  for (const body of ['🙂'.repeat(10_000), `-${'🙂'.repeat(10_000)}`]) {
+    github({si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(96), body, state: 'OPEN'}}}});
+    assert.ok((await app.rpc.discuter({repo: 'acme/app', number: 96})).ok);
+    assert.equal((await lireTout(app)).pr.description, body);
+  }
 });
 
 test('the longest summary keeps the start of the description and closes its data block', async () => {
