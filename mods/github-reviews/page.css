@@ -10,7 +10,6 @@ a:hover{text-decoration:underline}
 code,pre{font-family:var(--font-mono);font-size:12px}
 button{font-family:inherit}
 .muted{color:var(--color-muted)}
-.werk-badge:not(.werk-badge-good,.werk-badge-warn,.werk-badge-bad){background:color-mix(in srgb,var(--color-ink) 8%,transparent);color:var(--color-body)}
 .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .grow{flex:1;min-width:0}
 .plus{color:var(--plus-encre)}
@@ -20,15 +19,7 @@ button{font-family:inherit}
 .tourne svg{animation:tourne 1s linear infinite}
 @keyframes tourne{to{transform:rotate(360deg)}}
 
-/* Werk's own controls: main buttons are ink, not pink, and the focus is neutral. The tag name wins over the kit of mods. */
-button.werk-btn{height:28px;gap:4px;border-radius:var(--radius-control);font-size:12.8px}
-button.werk-btn:hover:not(:disabled){background:var(--survol)}
-button.werk-btn:focus-visible{outline-color:var(--focus)}
-button.werk-btn:is(:disabled,[aria-disabled=true]){opacity:.5}
-button.werk-btn-primary{background:var(--color-ink);color:var(--color-surface)}
-button.werk-btn-primary:hover:not(:disabled){background:color-mix(in srgb,var(--color-ink) 85%,transparent);filter:none}
-button.werk-btn-sm{height:24px;padding:0 8px;font-size:12px}
-input.werk-input:focus,select.werk-select:focus{border-color:var(--focus);box-shadow:none}
+/* The tabs of Werk's code review. The other controls are in werk.css. */
 div.werk-tabs{height:30px;padding:2px;border:1px solid var(--color-hairline);border-radius:var(--radius-control);background:var(--color-floor)}
 button.werk-tab{display:inline-flex;align-items:center;gap:4px;height:100%;padding:0 8px;font-weight:400}
 button.werk-tab:hover{background:var(--survol)}
