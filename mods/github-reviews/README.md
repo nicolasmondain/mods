@@ -19,6 +19,8 @@ Open **GitHub: reviews (given)** in the left rail and pick a PR.
 - **Draft to send**: a review is ready for you to check and send. It is a pending review on GitHub, or one that Adorno prepared on this computer since your last review.
 - **To review**: your review is requested and nothing is prepared yet.
 
+A PR that requests your review also says how: its row shows **Direct** when it is by name and **via Platform** when it is through your team Platform (**+1** for a second team of yours, **via a team** if GitHub does not say which), and its header spells it out: **Review requested from you directly**, **through Platform**, or both.
+
 To see only some authors, type in **Squad or person**. It suggests the teams and members of your GitHub organizations, and the other authors in the list. A squad keeps the PRs written by its members. You can choose several, and your choices are still there next time.
 
 Each PR has three tabs:
@@ -45,6 +47,7 @@ Pending comments stay visible to you alone until you send the review. **Editing 
 
 - It works with github.com only.
 - The list reads up to 60 requested PRs and 60 reviewed PRs.
+- It reads up to 50 review requests per PR. Past that, only the team GitHub names for you is sure to show.
 - A PR you just reviewed stays out of the list for a minute, even if your review is requested again.
 - Squads and people are read once a day, or when you press **Refresh**. If GitHub refuses an organization, the reason shows under the suggestions.
 - The analysis skips part of very large diffs, and says so.

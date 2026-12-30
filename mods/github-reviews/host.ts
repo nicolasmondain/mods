@@ -154,7 +154,28 @@ function savedText(key: string, bot: {at: string} | null) {
 
 // --- GitHub ----------------------------------------------------------------------------------------------------------
 
-const ROW = `number title url updatedAt additions deletions changedFiles headRefOid repository{nameWithOwner} author{login} viewerLatestReviewRequest{id}
+const QUI = 'requestedReviewer{__typename ... on User{login} ... on Team{name slug organization{login}}}';
+// shortcut: 50 requests per PR, past that only the one GitHub names for me is sure to show; read the next pages if a PR ever has more
+const DEMANDES = `viewerLatestReviewRequest{${QUI}} reviewRequests(first:50){nodes{${QUI}}}`;
+// The search of the PRs I already reviewed only tests that GitHub still expects my review: the requests of each PR are read for nothing there.
+// shortcut: a PR only that search finds names only the team GitHub names for me; give it DEMANDES if its row must show every team
+const DEMANDE = `viewerLatestReviewRequest{${QUI}}`;
+
+/** Who my review is requested from. undefined: no request for me. A hidden team is null, a bot has only its `__typename`. */
+function demandeDe(p: any, moi: string) {
+  const mienne = p.viewerLatestReviewRequest;
+  if (!mienne) return undefined;
+  const equipe = (q: any) => (q?.__typename === 'Team' ? {cle: `${q.organization.login}/${q.slug}`, nom: q.name} : null);
+  const qui = [mienne, ...(p.reviewRequests?.nodes ?? [])].map(n => n?.requestedReviewer);
+  return {
+    direct: qui.some(q => q?.__typename === 'User' && q.login === moi),
+    nommee: equipe(qui[0]),
+    cachee: !qui[0],
+    equipes: qui.slice(1).map(equipe).filter(Boolean),
+  };
+}
+
+const ROW = (demandes: string) => `number title url updatedAt additions deletions changedFiles headRefOid repository{nameWithOwner} author{login} ${demandes}
   mine:reviews(last:20,author:$me){nodes{state submittedAt comments{totalCount}}}`;
 
 /** The open PRs, created less than a month ago, where my review is still to write or to send. */
@@ -162,14 +183,16 @@ async function fetchList() {
   const month = new Date();
   month.setMonth(month.getMonth() - 1);
   const since = month.toISOString().slice(0, 10);
-  const search = (alias: string, q: string) => `${alias}:search(type:ISSUE,first:60,query:"is:pr is:open draft:false archived:false created:>=${since} ${q}"){nodes{... on PullRequest{${ROW}}}}`;
+  const search = (alias: string, q: string, row: string) => `${alias}:search(type:ISSUE,first:60,query:"is:pr is:open draft:false archived:false created:>=${since} ${q}"){nodes{... on PullRequest{${row}}}}`;
+  const moi = await me();
   const d = await gql(
-    `query($me:String!){${search('req', 'review-requested:@me')} ${search('mine', 'reviewed-by:@me -author:@me')}}`,
-    {me: await me()},
+    `query($me:String!){${search('req', 'review-requested:@me', ROW(DEMANDES))} ${search('mine', 'reviewed-by:@me -author:@me', ROW(DEMANDE))}}`,
+    {me: moi},
     true,
   );
   const all = new Map<string, any>();
-  for (const p of [...(d.req?.nodes ?? []), ...(d.mine?.nodes ?? [])]) if (p?.url) all.set(p.url, p);
+  // The search of the requests goes last: a PR found by both searches keeps its requests, which only that one reads.
+  for (const p of [...(d.mine?.nodes ?? []), ...(d.req?.nodes ?? [])]) if (p?.url) all.set(p.url, p);
   const local = locales();
   const prs = [];
   for (const p of all.values()) {
@@ -185,10 +208,11 @@ async function fetchList() {
       repo: p.repository.nameWithOwner, number: p.number, title: p.title, url: p.url, author: p.author?.login ?? 'ghost',
       updatedAt: p.updatedAt, additions: p.additions, deletions: p.deletions, files: p.changedFiles, status,
       comments: pending?.comments.totalCount ?? 0, analysee: !!l, analyseAJour: l?.a.headSha === p.headRefOid,
+      demande: demandeDe(p, moi),
     });
   }
   prs.sort((x, y) => (x.updatedAt < y.updatedAt ? 1 : -1));
-  return {prs};
+  return {prs, moi};
 }
 
 const WHO = 'author{login avatarUrl(size:48)}';
@@ -208,7 +232,7 @@ async function fresh(r: Ref) {
 async function fetchPr(r: Ref) {
   const d = await gql(
     `query($o:String!,$n:String!,$num:Int!,$me:String!){repository(owner:$o,name:$n){pullRequest(number:$num){
-      ${HEAD} ${MINE} number title url createdAt bodyHTML changedFiles baseRefName headRefName mergeable reviewDecision ${WHO}
+      ${HEAD} ${MINE} number title url createdAt bodyHTML changedFiles baseRefName headRefName mergeable reviewDecision ${WHO} ${DEMANDES}
       labels(first:20){nodes{name}}
       latestReviews(first:20){nodes{state author{login}}}
       commits(last:100){totalCount nodes{commit{abbreviatedOid messageHeadline committedDate url author{name user{login}}}}}
@@ -553,17 +577,17 @@ export default {
 
     const envoyees = new Map<string, number>(); // PR → when I sent its review
     /** Saves the list without the PRs I reviewed less than a minute ago: an answer of GitHub can be older than the review. */
-    const garder = (prs: any[]) => {
-      const l = {prs: prs.filter(p => (envoyees.get(`${p.repo}#${p.number}`) ?? 0) < Date.now() - 60_000)};
+    const garder = ({prs, moi}: {prs: any[]; moi?: string}) => {
+      const l = {moi, prs: prs.filter(p => (envoyees.get(`${p.repo}#${p.number}`) ?? 0) < Date.now() - 60_000)};
       ctx.storage.set('liste', l);
       return l;
     };
     let loading: Promise<any> | null = null;
     const refresh = () =>
       (loading ??= fetchList()
-        .then(l => garder(l.prs))
+        .then(garder)
         .finally(() => (loading = null)));
-    handle('liste', async p => (p?.cache ? {prs: ctx.storage.get('liste')?.prs ?? [], vue: ctx.storage.get('vue') ?? {}} : refresh()));
+    handle('liste', async p => (p?.cache ? {prs: [], ...ctx.storage.get('liste'), vue: ctx.storage.get('vue') ?? {}} : refresh()));
     handle('vue', p => {
       ctx.storage.set('vue', {filtre: String(p?.filtre), groupe: String(p?.groupe), replies: (p?.replies ?? []).map(String).slice(0, 100), choix: (p?.choix ?? []).map(String).slice(0, 100), deux: !!p?.deux});
       return {};
@@ -591,10 +615,11 @@ export default {
     handle('pr', async p => {
       const r = ref(p);
       const pr = await fetchPr(r);
-      const {mine, ...rest} = pr;
+      const {mine, viewerLatestReviewRequest, reviewRequests, ...rest} = pr;
       const fil = !!filDe(r.key);
       if (fil) noterFil(r, pr);
-      return {pr: {...rest, repo: r.repo, mienne: pr.author?.login === (await me())}, review: review(r, pr), analyse: analyse(r, pr.headRefOid), fil, vus: ctx.storage.get(`vus:${r.key}`)?.fichiers ?? {}};
+      const moi = await me();
+      return {moi, pr: {...rest, repo: r.repo, mienne: pr.author?.login === moi, demande: demandeDe(pr, moi)}, review: review(r, pr), analyse: analyse(r, pr.headRefOid), fil, vus: ctx.storage.get(`vus:${r.key}`)?.fichiers ?? {}};
     });
     // A file marked as viewed, with the version of its content (`sha`), or no longer (`sha` null). Never sent to GitHub.
     handle('vu', p => {
@@ -740,7 +765,7 @@ export default {
       else await gql('mutation($id:ID!,$e:PullRequestReviewEvent!,$b:String,$c:GitObjectID!){addPullRequestReview(input:{pullRequestId:$id,event:$e,body:$b,commitOID:$c}){clientMutationId}}', {id: pr.id, e: p.decision, b: final, c: pr.headRefOid});
       ctx.storage.delete(`pr:${r.key}`);
       envoyees.set(r.key, Date.now());
-      garder(ctx.storage.get('liste')?.prs ?? []);
+      garder(ctx.storage.get('liste') ?? {prs: []});
       ctx.log.info('review sent', r.key, p.decision);
       return {envoyee: true};
     });

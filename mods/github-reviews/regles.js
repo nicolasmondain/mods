@@ -173,5 +173,21 @@
     return new Set(choix.flatMap(id => (id.includes('/') ? squads.get(id) ?? [] : id)));
   }
 
-  root.Regles = {LABELS, lire, visible, etiqueter, concis, ajouterNonBloquants, obstacles, lignes, morceau, suggestions, auteurs, derniers, paires, resultat, resume, duree};
+  /** How my review was requested: the badges of the row (`direct`, `equipe`), the tooltip of the team and the sentence of the header. null: no request for me. My teams are the requested squads I am in, and the one GitHub names. */
+  function origine(demande, gens, moi) {
+    if (!demande) return null;
+    const {direct, nommee, cachee, equipes} = demande;
+    const squads = new Set((gens?.equipes ?? []).filter(e => e.membres.includes(moi)).map(e => e.cle));
+    const miennes = equipes.filter(e => squads.has(e.cle) && e.cle !== nommee?.cle).concat(nommee ?? []).sort((a, b) => a.nom.localeCompare(b.nom));
+    const noms = miennes.length ? miennes.map(e => e.nom) : cachee ? ['a team'] : [];
+    if (!direct && !noms.length) return null;
+    return {
+      direct: direct ? 'Direct' : '',
+      equipe: noms.length ? `via ${noms[0]}${noms.length > 1 ? ` +${noms.length - 1}` : ''}` : '',
+      infobulle: miennes.map(e => e.cle).join(', '),
+      phrase: `Review requested ${[direct && 'from you directly', noms.length && `through ${noms.join(', ')}`].filter(Boolean).join(' and ')}`,
+    };
+  }
+
+  root.Regles = {LABELS, lire, visible, etiqueter, concis, ajouterNonBloquants, obstacles, lignes, morceau, suggestions, auteurs, derniers, paires, resultat, resume, duree, origine};
 })(globalThis);
