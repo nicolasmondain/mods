@@ -12,6 +12,7 @@ A mod is a folder with a `mod.json` and a `host.ts`. There is nothing to build o
 | [GitHub reviews](mods/github-reviews) | Read, check and send the pull request reviews you give. |
 | [Notion Dev](mods/notion-dev-sync) | Give each Notion task assigned to you a project, and open a project's tasks from its board. |
 | [Terminals](mods/terminals) | Interactive terminals in the right panel, opened in the folder of the current thread. |
+| [Obsidian](mods/obsidian) | An Obsidian vault in the left rail: its notes, and how they are joined, as a graph or a diagram. |
 
 ## Icon packs
 
@@ -57,7 +58,9 @@ themes/<name>/    optional themes that go with a mod
 1. Create `mods/<id>/` with the files above. The id is lowercase, with dashes.
 2. Keep keys and tokens out of the files: declare them as `secrets` in `mod.json`.
 3. Put third-party files in `vendor/`, with their licenses.
-4. Add a line to the table above.
+4. In a page of your own, use the controls of n8n Werk: copy `werk.css` from another mod and follow [AGENTS.md](AGENTS.md).
+5. Run `node --test design.test.mjs`.
+6. Add a line to the table above.
 
 ## Add an icon pack
 

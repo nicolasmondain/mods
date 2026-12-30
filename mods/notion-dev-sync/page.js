@@ -58,7 +58,7 @@ function cardRow(task) {
 }
 
 function fold(name, title, tasks) {
-  const part = el('details', {open: unfolded.has(name)}, heading('summary', {key: `group ${name}`}, title, tasks), el('ul', {}, ...tasks.map(task => el('li', {}, about(task)))));
+  const part = el('details', {open: unfolded.has(name)}, heading('summary', {key: `group ${name}`, className: 'werk-fold'}, title, tasks), el('ul', {}, ...tasks.map(task => el('li', {}, about(task)))));
   part.addEventListener('toggle', () => (part.open ? unfolded.add(name) : unfolded.delete(name)));
   return part;
 }

@@ -10,7 +10,6 @@ a:hover{text-decoration:underline}
 code,pre{font-family:var(--font-mono);font-size:12px}
 button{font-family:inherit}
 .muted{color:var(--color-muted)}
-.werk-badge:not(.werk-badge-good,.werk-badge-warn,.werk-badge-bad){background:color-mix(in srgb,var(--color-ink) 8%,transparent);color:var(--color-body)}
 .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .grow{flex:1;min-width:0}
 .plus{color:var(--plus-encre)}
@@ -20,15 +19,7 @@ button{font-family:inherit}
 .tourne svg{animation:tourne 1s linear infinite}
 @keyframes tourne{to{transform:rotate(360deg)}}
 
-/* Werk's own controls: main buttons are ink, not pink, and the focus is neutral. The tag name wins over the kit of mods. */
-button.werk-btn{height:28px;gap:4px;border-radius:var(--radius-control);font-size:12.8px}
-button.werk-btn:hover:not(:disabled){background:var(--survol)}
-button.werk-btn:focus-visible{outline-color:var(--focus)}
-button.werk-btn:is(:disabled,[aria-disabled=true]){opacity:.5}
-button:is(.werk-btn-primary,.principale){background:var(--color-ink);color:var(--color-surface)}
-button:is(.werk-btn-primary,.principale):hover:not(:disabled){background:color-mix(in srgb,var(--color-ink) 85%,transparent);color:var(--color-surface);filter:none}
-button.werk-btn-sm{height:24px;padding:0 8px;font-size:12px}
-input.werk-input:focus,select.werk-select:focus{border-color:var(--focus);box-shadow:none}
+/* The tabs of Werk's code review. The other controls are in werk.css. */
 div.werk-tabs{height:30px;padding:2px;border:1px solid var(--color-hairline);border-radius:var(--radius-control);background:var(--color-floor)}
 button.werk-tab{display:inline-flex;align-items:center;gap:4px;height:100%;padding:0 8px;font-weight:400}
 button.werk-tab:hover{background:var(--survol)}
@@ -87,6 +78,8 @@ button.werk-tab:focus-visible,.puces button:focus-visible,.pr:focus-visible,.act
 .etat.fermee{color:var(--color-error-ink)}
 .action{display:inline-flex;align-items:center;gap:4px;min-height:24px;padding:4px 8px;border:0;border-radius:4px;background:var(--color-surface);color:var(--color-muted-soft);font-size:11px;font-weight:500;line-height:16px;cursor:pointer}
 .action:hover{background:var(--survol);color:var(--color-ink);text-decoration:none}
+.principale{background:var(--color-ink);color:var(--color-surface)}
+.principale:hover{background:color-mix(in srgb,var(--color-ink) 85%,transparent);color:var(--color-surface)}
 .principale:focus-visible{outline-offset:2px}
 .ref{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;font-size:11px;color:var(--color-muted-soft)}
 .ref code{font-size:11px;overflow-wrap:anywhere}
