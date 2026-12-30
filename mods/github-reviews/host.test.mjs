@@ -665,8 +665,8 @@ const parNom = login => ({requestedReviewer: {__typename: 'User', login}});
 const DATA = {cle: 'acme/squad-data', nom: 'Squad data'};
 /** A PR with the request GitHub names for me, and every request it has. */
 const demandee = (number, pourMoi, toutes, mine) => ({...pr(number, mine, pourMoi), reviewRequests: {nodes: toutes}});
-// Both questions must ask who each request is for.
-const QUI = ['viewerLatestReviewRequest{id requestedReviewer{__typename', 'reviewRequests(first:', '... on User{login}', '... on Team{name slug organization{login}}'];
+// Both questions must ask who each request is for, and the request search reads 50 requests of each PR.
+const QUI = ['viewerLatestReviewRequest{requestedReviewer{__typename', 'reviewRequests(first:50)', '... on User{login}', '... on Team{name slug organization{login}}'];
 const listeDe = (...nodes) => ({si: ['search(', ...QUI], data: {req: {nodes}, mine: {nodes: []}}});
 const detailDe = p => ({si: ['pullRequest(number:$num)', ...QUI], data: {repository: {pullRequest: {...p, id: 'PR_X', state: 'OPEN'}}}});
 
@@ -693,6 +693,24 @@ test('a request by name to someone else is not direct', async () => {
   github(listeDe(demandee(2, data, [data, parNom('bo')]), demandee(3, parNom('me'), [parNom('me')])));
   const {prs} = await demarrer().rpc.liste({});
   assert.deepEqual(prs.map(p => [p.number, p.demande.direct]), [[3, true], [2, false]]);
+});
+
+test('the search of the PRs I already reviewed does not read the requests of each PR', async () => {
+  github(listeDe(demandee(2, parNom('me'), [parNom('me')])));
+  await demarrer().rpc.liste({});
+  const question = readFileSync(join(home, 'gh.log'), 'utf8').split('\n').find(l => l.includes('search('));
+  const demande = question.slice(question.indexOf('req:search('), question.indexOf('mine:search('));
+  const revues = question.slice(question.indexOf('mine:search('));
+  assert.ok(demande.includes('reviewRequests(first:50)') && revues && !revues.includes('reviewRequests'), question);
+});
+
+test('a PR found by both searches keeps the requests of the request search', async () => {
+  const equipe = parEquipe('squad-data', 'Squad data');
+  const p = demandee(2, equipe, [equipe, parEquipe('ops', 'Ops')]);
+  const {reviewRequests, ...sansLesDemandes} = p; // what the search of the PRs I already reviewed answers
+  github({si: ['search(', ...QUI], data: {req: {nodes: [p]}, mine: {nodes: [sansLesDemandes]}}});
+  const {prs} = await demarrer().rpc.liste({});
+  assert.deepEqual(prs[0].demande.equipes, [DATA, {cle: 'acme/ops', nom: 'Ops'}]);
 });
 
 test('past the requests that are read, the one GitHub names for me still counts', async () => {

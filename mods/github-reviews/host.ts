@@ -156,7 +156,10 @@ function savedText(key: string, bot: {at: string} | null) {
 
 const QUI = 'requestedReviewer{__typename ... on User{login} ... on Team{name slug organization{login}}}';
 // shortcut: 50 requests per PR, past that only the one GitHub names for me is sure to show; read the next pages if a PR ever has more
-const DEMANDES = `viewerLatestReviewRequest{id ${QUI}} reviewRequests(first:50){nodes{${QUI}}}`;
+const DEMANDES = `viewerLatestReviewRequest{${QUI}} reviewRequests(first:50){nodes{${QUI}}}`;
+// The search of the PRs I already reviewed only tests that GitHub still expects my review: the requests of each PR are read for nothing there.
+// shortcut: a PR only that search finds names only the team GitHub names for me; give it DEMANDES if its row must show every team
+const DEMANDE = `viewerLatestReviewRequest{${QUI}}`;
 
 /** Who my review is requested from. undefined: no request for me. A hidden team is null, a bot has only its `__typename`. */
 function demandeDe(p: any, moi: string) {
@@ -172,7 +175,7 @@ function demandeDe(p: any, moi: string) {
   };
 }
 
-const ROW = `number title url updatedAt additions deletions changedFiles headRefOid repository{nameWithOwner} author{login} ${DEMANDES}
+const ROW = (demandes: string) => `number title url updatedAt additions deletions changedFiles headRefOid repository{nameWithOwner} author{login} ${demandes}
   mine:reviews(last:20,author:$me){nodes{state submittedAt comments{totalCount}}}`;
 
 /** The open PRs, created less than a month ago, where my review is still to write or to send. */
@@ -180,15 +183,16 @@ async function fetchList() {
   const month = new Date();
   month.setMonth(month.getMonth() - 1);
   const since = month.toISOString().slice(0, 10);
-  const search = (alias: string, q: string) => `${alias}:search(type:ISSUE,first:60,query:"is:pr is:open draft:false archived:false created:>=${since} ${q}"){nodes{... on PullRequest{${ROW}}}}`;
+  const search = (alias: string, q: string, row: string) => `${alias}:search(type:ISSUE,first:60,query:"is:pr is:open draft:false archived:false created:>=${since} ${q}"){nodes{... on PullRequest{${row}}}}`;
   const moi = await me();
   const d = await gql(
-    `query($me:String!){${search('req', 'review-requested:@me')} ${search('mine', 'reviewed-by:@me -author:@me')}}`,
+    `query($me:String!){${search('req', 'review-requested:@me', ROW(DEMANDES))} ${search('mine', 'reviewed-by:@me -author:@me', ROW(DEMANDE))}}`,
     {me: moi},
     true,
   );
   const all = new Map<string, any>();
-  for (const p of [...(d.req?.nodes ?? []), ...(d.mine?.nodes ?? [])]) if (p?.url) all.set(p.url, p);
+  // The search of the requests goes last: a PR found by both searches keeps its requests, which only that one reads.
+  for (const p of [...(d.mine?.nodes ?? []), ...(d.req?.nodes ?? [])]) if (p?.url) all.set(p.url, p);
   const local = locales();
   const prs = [];
   for (const p of all.values()) {
