@@ -473,7 +473,6 @@ function contexteFil(r: Ref): string {
   const lignes = [
     pr.title && `Title: ${court(pr.title, 200)}`,
     pr.head && `Branches: ${court(pr.branche, 100)} into ${court(pr.base, 100)}, head ${pr.head}`,
-    !pourquoi && !claude && `No summary yet. Description: ${court(pr.body, 1_200) || 'none'}`,
     pourquoi && `Why: ${pourquoi}${adorno.aJour ? '' : ' (analysis of an older commit)'}`,
     claude && `Product: ${court(claude.produit.resume, 350)} Impact: ${court(claude.produit.impact, 250)}${!pr.head || claude.headSha === pr.head ? '' : ' (analysis of an older commit)'}`,
     claude && `How: ${court(claude.technique.resume, 400)}`,
@@ -489,9 +488,12 @@ function contexteFil(r: Ref): string {
 <pr_data>
 `;
   const fin = '\n</pr_data>';
+  // Only the analysis of the mod says how the code works: without it, the description does, and keeps at least 300 characters.
+  const description = claude ? '' : `\n${pourquoi ? '' : 'No summary yet. '}Description: ${court(pr.body, pourquoi ? 600 : 1_200) || 'none'}`;
+  const place = FIL_MAX - debut.length - fin.length;
+  const donnees = lignes.join('\n').slice(0, place - Math.min(description.length, 300)) + description;
   // The bracket is replaced, not the tag removed: what is left could join into a new tag.
-  const donnees = lignes.join('\n').replace(/<(?=\s*\/?\s*pr_data)/gi, '‹');
-  return debut + donnees.slice(0, FIL_MAX - debut.length - fin.length) + fin;
+  return debut + donnees.replace(/<(?=\s*\/?\s*pr_data)/gi, '‹').slice(0, place) + fin;
 }
 
 /** All that is known of the PR, for the agent of its thread: the part that starts at `offset`. */

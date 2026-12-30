@@ -534,7 +534,7 @@ test('a PR has one thread, in the workspace of its code, and its agent knows the
   assert.deepEqual([app.ouverts, apres.ouverts], [['fil-1', 'fil-1'], ['fil-1']]);
 
   const contexte = apres.contexte('fil-1');
-  for (const mot of ['acme/app#88', 'Search was slow.', 'It uses an index.', 'older commit', 'No limit', 'a.ts:3']) assert.ok(contexte.includes(mot), mot);
+  for (const mot of ['acme/app#88', 'Search was slow.', 'It uses an index.', 'older commit', 'No limit', 'a.ts:3', 'Description: Long text.']) assert.ok(contexte.includes(mot), mot);
   assert.ok(!contexte.includes('Wrong finding'));
   assert.deepEqual(contexte.match(/<\s*\/?\s*pr_data\s*>/gi), ['<pr_data>', '</pr_data>']); // only ours: a PR cannot close its block
   assert.ok(contexte.length <= 4000 && contexte.endsWith('</pr_data>'));
@@ -556,6 +556,18 @@ test('an answer too long for one call of the tool is complete over the next ones
   assert.equal(lue.description, body);
   assert.deepEqual([myReview.drafts, myReview.finalText, appels], [[COMMENT], 'The final text comes last.', 4]);
   assert.match(await app.outils.pr_context.run({offset: 999_999}, {threadId: 'fil-1'}), /\[End/);
+});
+
+test('the longest summary keeps the start of the description and closes its data block', async () => {
+  const long = 'word '.repeat(200);
+  const points = Array.from({length: 6}, (_, i) => ({status: 'kept', blocking: false, title: `Point ${i} ${long}`, file: `src/${'deep/'.repeat(30)}a.ts`, line: i}));
+  ecrire('.adorno/runs/review-requested-20260110T000000-1-1/pr-90/analysis.json', {repo: 'acme/app', number: 90, headSha: 'old', analyzedAt: '2026-01-10T00:00:00Z', summary: {context: long, goal: long}, findings: points});
+  github({si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(90), title: long, body: `How it works. ${long}`, baseRefName: long, headRefName: long, state: 'OPEN'}}}});
+  const app = demarrer();
+  assert.ok((await app.rpc.discuter({repo: 'acme/app', number: 90})).ok);
+  const contexte = app.contexte('fil-1');
+  assert.ok(contexte.length <= 3900 && contexte.endsWith('\n</pr_data>'), String(contexte.length));
+  assert.ok(contexte.includes('\nDescription: How it works.'));
 });
 
 test('without an analysis, the thread starts from the description and stays within the limit', async () => {
