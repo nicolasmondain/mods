@@ -72,12 +72,11 @@ details[open] > summary.werk-fold::before { rotate: 90deg; }
 
 /* Dropdown */
 select.werk-select {
-  --ring: rgb(0 0 0 / 40%);
-  --hover: rgb(0 0 0 / 5%);
+  --ring: var(--werk-ring);
+  --hover: var(--werk-hover);
   --chevron: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>');
   --check: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>');
 }
-:root[data-color-mode='dark'] select.werk-select { --ring: rgb(255 255 255 / 70%); --hover: rgb(255 255 255 / 10%); }
 
 select.werk-select, select.werk-select::picker(select) { appearance: base-select; }
 select.werk-select {
