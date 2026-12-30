@@ -492,6 +492,11 @@ test('the view comes back as it was left, with the chosen squads and people', as
   }
 });
 
+test('an action on a PR that GitHub does not find says so', async () => {
+  github({si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: null}}});
+  assert.equal((await envoyer(demarrer(), 'COMMENT')).erreur, 'PR not found, or access denied.');
+});
+
 test('a PR has one thread, in the workspace of its code, and its agent knows the PR', async () => {
   mkdirSync(join(home, 'app'), {recursive: true});
   execFileSync('git', ['init', '-q'], {cwd: join(home, 'app')});

@@ -197,10 +197,12 @@ const HEAD = 'id state isDraft headRefOid author{login}';
 
 const scope = (r: Ref, login: string) => ({o: r.repo.split('/')[0], n: r.repo.split('/')[1], num: r.number, me: login});
 
-/** The fresh state of the PR and of my reviews, read again before each write. */
+/** The fresh state of the PR and of my reviews, read again before each write and for the thread of the PR. */
 async function fresh(r: Ref) {
-  const d = await gql(`query($o:String!,$n:String!,$num:Int!,$me:String!){repository(owner:$o,name:$n){pullRequest(number:$num){${HEAD} ${MINE}}}}`, scope(r, await me()));
-  return d.repository.pullRequest;
+  const d = await gql(`query($o:String!,$n:String!,$num:Int!,$me:String!){repository(owner:$o,name:$n){pullRequest(number:$num){${HEAD} ${MINE} title url body baseRefName headRefName}}}`, scope(r, await me()));
+  const pr = d.repository?.pullRequest;
+  if (!pr) throw new Error('PR not found, or access denied.');
+  return pr;
 }
 
 async function fetchPr(r: Ref) {
@@ -449,13 +451,6 @@ const prDuFil = (threadId: string): Ref | null => {
   return key ? ref({repo, number}) : null;
 };
 
-async function fetchFil(r: Ref) {
-  const d = await gql(`query($o:String!,$n:String!,$num:Int!,$me:String!){repository(owner:$o,name:$n){pullRequest(number:$num){${HEAD} ${MINE} title url body baseRefName headRefName}}}`, scope(r, await me()));
-  const pr = d.repository?.pullRequest;
-  if (!pr) throw new Error('PR not found, or access denied.');
-  return pr;
-}
-
 /** The workspace that holds the code of the PR, by the `origin` of its folders. */
 async function espaceDe(r: Ref): Promise<string | undefined> {
   for (const w of ctx.workspace.workspaces())
@@ -499,7 +494,7 @@ function contexteFil(r: Ref): string {
 
 /** All that is known of the PR, for the agent of its thread. */
 async function contexteComplet(r: Ref, avecDiff: boolean) {
-  const [pr, diff] = await Promise.all([fetchFil(r), avecDiff ? diffFor(r) : null]);
+  const [pr, diff] = await Promise.all([fresh(r), avecDiff ? diffFor(r) : null]);
   const {comments, brouillons, final, decision, edits} = review(r, pr);
   const {adorno, claude} = analyse(r, pr.headRefOid);
   const commentaire = (c: any) => ({path: c.path, line: c.line, body: edits[c.id] ?? c.body});
@@ -616,7 +611,7 @@ export default {
     handle('discuter', async p => {
       const r = ref(p);
       const preparer = async () => {
-        const pr = await fetchFil(r);
+        const pr = await fresh(r);
         ctx.storage.set(`fil:${r.key}`, {at: Date.now(), title: pr.title, body: String(pr.body ?? '').slice(0, 2_000), base: pr.baseRefName, branche: pr.headRefName, head: pr.headRefOid});
         const fil = filDe(r.key) ?? (await ctx.threads.create({title: `#${r.number} ${pr.title}`.slice(0, 120), groupKey: r.key, workspaceId: await espaceDe(r)}));
         return fil.id;
