@@ -25,7 +25,7 @@ function h(tag, props, ...kids) {
   return el;
 }
 const lien = (url, ...kids) => (/^https:\/\//.test(url ?? '') ? h('a', {href: url}, ...kids) : h('span', null, ...kids));
-/** An icon: from the kit Werk gives to mods, else from vendor/lucide.js. */
+/** An icon: from the kit Werk gives to mods, else from vendor/lucide.js for the five it lacks. */
 function icone(name, size = 14, cls = '') {
   const el = h('span', {class: `ic ${cls}`, 'aria-hidden': 'true'});
   el.innerHTML = Object.hasOwn(LUCIDE, name) ? `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${LUCIDE[name]}</svg>` : mod.icon(name, {size});

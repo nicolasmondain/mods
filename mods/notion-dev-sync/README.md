@@ -72,7 +72,7 @@ The file is read at each check. When something is wrong in it, the page says wha
 - Linking a task to a card has no button yet. An agent can do it with the mod's `attach` method, which takes the `id` of the Notion page and the `threadId` of the card.
 - If you rename the default project in n8n Werk, change its name in the settings too. Until then, its tasks wait for a project.
 - Use it on one computer. If it runs on two with the same n8n Werk account, a project chosen on one can go back to the default one after a restart.
-- Tested on macOS with n8n Werk 0.1.112. Windows and Linux are untested.
+- Tested on macOS with n8n Werk 0.1.115. Windows and Linux are untested.
 
 ## Permissions and data
 

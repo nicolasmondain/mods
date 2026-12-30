@@ -3,20 +3,17 @@
 <head>
 <meta charset="utf-8">
 <link rel="stylesheet" href="vendor/xterm.css">
-<link rel="stylesheet" href="vendor/inter.css">
 <style>
 /* Same values as Werk's own PanelHeader, PanelAction, PanelSubTabs and PanelEmpty. */
-:root{--hover:rgb(255 255 255 / 10%)}
-:root[data-color-mode=light]{--hover:rgb(0 0 0 / 4.5%)}
 html,body{height:100%;overflow:hidden}
-body{display:flex;flex-direction:column;font-family:'Inter Variable',var(--font-sans);line-height:1.5}
+body{display:flex;flex-direction:column;font-family:var(--font-sans);line-height:1.5}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 button:focus-visible{outline:2px solid var(--color-ink);outline-offset:1px}
 #head{flex:none;padding:0 12px;border-bottom:1px solid var(--color-hairline-soft)}
 #bar{display:flex;align-items:center;justify-content:space-between;height:40px}
 #bar b{font-size:13px;font-weight:600;color:var(--color-ink)}
 #add{display:grid;place-items:center;width:28px;height:28px;margin-right:-4px;border-radius:var(--radius-xs,4px);color:var(--color-muted-soft)}
-#add:hover{background:var(--hover);color:var(--color-ink)}
+#add:hover{background:var(--color-floor-hover);color:var(--color-ink)}
 #tabs{display:flex;gap:20px;overflow-x:auto;scrollbar-width:none}
 #tabs:empty{display:none}
 .tab{position:relative;display:flex;align-items:center;gap:6px;flex:none;padding:2px 0 8px;font-size:12px;font-weight:500;color:var(--color-muted-soft);transition:color .15s}
@@ -26,7 +23,7 @@ button:focus-visible{outline:2px solid var(--color-ink);outline-offset:1px}
 .name{max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .name:focus-visible,.close:focus-visible{outline-offset:-2px}
 .close{display:grid;place-items:center;width:16px;height:16px;border-radius:var(--radius-xs,4px);color:var(--color-muted-soft)}
-.close:hover{background:var(--hover);color:var(--color-ink)}
+.close:hover{background:var(--color-floor-hover);color:var(--color-ink)}
 #screen{flex:1;min-height:0;position:relative}
 .term{position:absolute;inset:8px 4px 4px 12px}
 .term[hidden],#empty[hidden]{display:none}
@@ -34,13 +31,13 @@ button:focus-visible{outline:2px solid var(--color-ink);outline-offset:1px}
 #empty p{margin:0;font-size:12px;font-weight:500;color:var(--color-ink)}
 #empty #where{margin-top:4px;font-size:11px;font-weight:400;line-height:1.625;color:var(--color-muted-soft)}
 #first{margin-top:12px;padding:4px 10px;border-radius:var(--radius-xs,4px);background:var(--color-selected);font-size:11.5px;font-weight:500;color:var(--color-ink)}
-#first:hover{background:var(--hover)}
+#first:hover{background:var(--color-floor-hover)}
 #error{flex:none;padding:8px 14px;font-size:11px;color:var(--color-error-ink)}
 #error:empty{display:none}
 </style>
 </head>
 <body>
-<div id="head"><div id="bar"><b>Terminals</b><button id="add" aria-label="New terminal" title="New terminal"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div><div id="tabs" role="tablist" aria-label="Open terminals"></div></div>
+<div id="head"><div id="bar"><b>Terminals</b><button id="add" aria-label="New terminal" title="New terminal"><werk-icon name="plus" size="13"></werk-icon></button></div><div id="tabs" role="tablist" aria-label="Open terminals"></div></div>
 <div id="error" role="alert"></div>
 <div id="screen"><div id="empty" hidden><p>No terminals yet</p><p id="where"></p><button id="first">New terminal</button></div></div>
 <script src="vendor/xterm.js"></script>
@@ -171,7 +168,7 @@ button:focus-visible{outline:2px solid var(--color-ink);outline-offset:1px}
       };
       name.onclick = () => { select(s.id, true); draw(list); };
       const x = Object.assign(document.createElement('button'), {className: 'close', title: 'Close terminal',
-        innerHTML: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>'});
+        innerHTML: mod.icon('x', {size: 12})});
       x.setAttribute('aria-label', 'Close ' + label);
       x.dataset.key = 'x' + s.id;
       x.onclick = () => rpc('close', {id: s.id}).then(refresh).catch(fail);

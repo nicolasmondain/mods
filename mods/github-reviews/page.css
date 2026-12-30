@@ -1,7 +1,7 @@
 *{box-sizing:border-box}
-/* What n8n Werk's code review uses and does not give to mods, copied from its two themes (v0.1.112, styles/themes). The light hover is the one it has on macOS (styles/base.css). The light focus is a touch darker than in Werk, to reach a contrast of 3:1. */
-:root{--survol:rgb(0 0 0/5%);--actif:var(--color-surface);--plus-fond:var(--color-success-soft);--plus-encre:var(--color-success-ink);--moins-fond:var(--color-error-soft);--moins-encre:var(--color-error-ink);--focus:rgb(0 0 0/43%);--ombre:0 8px 24px rgb(0 0 0/6%);--bord:0 0 0 .5px rgb(0 0 0/12%),0 1px 2px rgb(0 0 0/6%)}
-:root[data-color-mode=dark]{--survol:rgb(255 255 255/10%);--actif:var(--color-surface-strong);--plus-fond:oklch(76% .15 155/.1);--plus-encre:oklch(87.04% .149 154.62);--moins-fond:oklch(70% .16 22/.11);--moins-encre:oklch(80.53% .1109 19.78);--focus:rgb(255 255 255/70%);--ombre:0 8px 24px rgb(0 0 0/30%);--bord:0 0 0 .5px rgb(255 255 255/15%),0 1px 2px rgb(0 0 0/30%)}
+/* What n8n Werk's code review uses and does not give to mods, copied from its two themes (v0.1.112, styles/themes). The hover and the shadows are the tokens n8n Werk injects since 0.1.115. The light focus is a touch darker than in Werk, to reach a contrast of 3:1. */
+:root{--survol:var(--color-floor-hover);--actif:var(--color-surface);--plus-fond:var(--color-success-soft);--plus-encre:var(--color-success-ink);--moins-fond:var(--color-error-soft);--moins-encre:var(--color-error-ink);--focus:rgb(0 0 0/43%);--ombre:var(--shadow-md);--bord:var(--shadow-card-edge)}
+:root[data-color-mode=dark]{--actif:var(--color-surface-strong);--plus-fond:oklch(76% .15 155/.1);--plus-encre:oklch(87.04% .149 154.62);--moins-fond:oklch(70% .16 22/.11);--moins-encre:oklch(80.53% .1109 19.78);--focus:rgb(255 255 255/70%)}
 html,body{height:100%;margin:0}
 body{display:grid;grid-template-columns:320px minmax(0,1fr);background:var(--color-canvas);color:var(--color-body);font:400 13px/1.5 var(--font-sans)}
 h1,h2,h3,h4,p{margin:0}
@@ -271,7 +271,7 @@ button.werk-btn.rond.arme,button.werk-btn.rond.arme:hover:not(:disabled){width:a
 .verdict input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
 .verdict .ic{display:none}
 .verdict label:hover{color:var(--color-ink)}
-.verdict label:has(:checked){background:var(--color-surface);box-shadow:0 1px 2px rgb(0 0 0/5%);color:var(--color-ink);font-weight:500}
+.verdict label:has(:checked){background:var(--color-surface);box-shadow:var(--shadow-sm);color:var(--color-ink);font-weight:500}
 .verdict label:has(:checked) .ic{display:inline-flex}
 .verdict label:has(:disabled){opacity:.5}
 .verdict input:disabled{cursor:not-allowed}
