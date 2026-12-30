@@ -544,7 +544,9 @@ if (github.fails === kind && from >= (github.failsFrom ?? 0)) {
 const repo = variables.owner + '/' + variables.name;
 const since = Date.parse(/merged:>=(\\S+)/.exec(variables.search ?? '')?.[1] ?? 0);
 const all = (github[kind] ?? []).filter(pr => pr.repo === repo && (kind === 'open' || Date.parse(pr.mergedAt) >= since));
-const page = {nodes: all.slice(from, from + 100), pageInfo: {hasNextPage: from + 100 < all.length, endCursor: String(from + 100)}};
+// As GitHub does: \`html\` is what it shows of a PR, without its hidden comments.
+const shown = ({html, ...pr}) => ({...pr, body: query.includes('body:bodyHTML') ? html ?? pr.body : pr.body});
+const page = {nodes: all.slice(from, from + 100).map(shown), pageInfo: {hasNextPage: from + 100 < all.length, endCursor: String(from + 100)}};
 const words = (variables.search ?? '').split(' ');
 if (kind === 'merged' ? !['repo:' + repo, 'is:pr', 'is:merged', 'author:@me'].every(w => words.includes(w)) : !query.includes('states:OPEN')) {
   console.error('gh: wrong question');
@@ -633,7 +635,7 @@ test('an open PR far down the list holds its ticket too', async t => {
   assert.deepEqual(werk.events, []);
 });
 
-test('a page is found however its link is written, and a link in a comment is not one', async t => {
+test('a page is found however its link is written', async t => {
   const werk = await startMerging(t);
   const bodies = [
     `[Task](https://www.notion.so/${dashed(1)})`,
@@ -644,7 +646,7 @@ test('a page is found however its link is written, and a link in a comment is no
     `_https://www.notion.so/Task-${idOf(6)}_`,
     `<a href="https://www.notion.so/${idOf(99)}?v=${idOf(98)}&amp;p=${idOf(7)}">Task</a>`,
   ];
-  const no = [`<!-- ${link(8)} -->`, `<!-- never closed ${link(8)}`, `https://example.com/${idOf(8)}`, null];
+  const no = [`https://example.com/${idOf(8)}`, null];
   for (const [i, body] of bodies.entries()) {
     github({merged: [...bodies.slice(0, i + 1), ...no].map((b, n) => pr(n + 1, b))});
     await checkAt(t, werk, 5 + i);
@@ -1018,13 +1020,6 @@ test('a database without a status for merged PRs is left alone, and does not sto
   assert.deepEqual([sentPages(werk), view(werk).warning], [[idOf(2)], null]);
 });
 
-test('a comment mark shown as code hides no link', async t => {
-  const werk = await startMerging(t);
-  github({merged: [pr(1, `\`\`\`html\n<!-- open\n\`\`\`\n${link(1)}`), pr(2, `From \`<!--\` ${link(2)} to \`-->\``)]});
-  await checkAt(t, werk, 5);
-  assert.deepEqual(sentPages(werk), [idOf(1), idOf(2)]);
-});
-
 test('a ticket is updated whatever its title holds', async t => {
   const werk = await startMerging(t);
   werk.pages[idOf(1)].Summary = 'Read <properties> and </properties>';
@@ -1058,10 +1053,10 @@ test('merged PRs are read to the last one, and the name of a repo in any case', 
   assert.deepEqual([sentPages(werk), view(werk).warning], [[idOf(1)], null]);
 });
 
-test('a code mark in a hidden comment neither hides a link nor shows one', async t => {
+test('a hidden link of a merged PR is not one, and a hidden link of an open PR still holds its ticket', async t => {
   const werk = await startMerging(t);
-  const bodies = [`<!-- Use the \` key --> ${link(1)} and \`x\``, `Text <!-- see \` ${link(2)} --> and \`x\``, `~~~\n<!-- open\n~~~\n${link(3)}`, `\`\`<!--\`\` ${link(4)}`];
-  github({merged: bodies.map((body, i) => pr(i + 1, body))});
+  const merged = [pr(1, `Fix the \`\`\` fence\n\n<!-- ${link(1)} -->\n\n\`\`\`\nx\n\`\`\`\n${link(2)}`, {html: `<p><a href="${link(2)}" rel="nofollow">${link(2)}</a></p>`}), pr(2, link(3))];
+  github({merged, open: [pr(3, `<!-- ${link(3)} -->`, {html: ''})]});
   await checkAt(t, werk, 5);
-  assert.deepEqual(sentPages(werk), [1, 3, 4].map(idOf));
+  assert.deepEqual(sentPages(werk), [idOf(2)]);
 });

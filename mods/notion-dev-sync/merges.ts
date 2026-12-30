@@ -28,13 +28,14 @@ const GH_TIMEOUT = 25_000;
 // An app started from the Dock does not have the terminal's PATH.
 const PATH = [join(homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH ?? ''].join(delimiter);
 
-const FIELDS = 'pageInfo{hasNextPage endCursor} nodes{... on PullRequest{number body baseRefName mergedAt}}';
-const MERGED = `query($owner:String!,$name:String!,$search:String!,$cursor:String){repository(owner:$owner,name:$name){nameWithOwner defaultBranchRef{name}} search(type:ISSUE,query:$search,first:100,after:$cursor){${FIELDS}}}`;
-const OPEN = `query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:100,after:$cursor){${FIELDS}}}}`;
+const fields = (body: string) => `pageInfo{hasNextPage endCursor} nodes{... on PullRequest{number ${body} baseRefName mergedAt}}`;
+// What GitHub shows of a merged PR: a link in a hidden comment is not its task. An open one is read whole: at worst, its task waits.
+const MERGED = `query($owner:String!,$name:String!,$search:String!,$cursor:String){repository(owner:$owner,name:$name){nameWithOwner defaultBranchRef{name}} search(type:ISSUE,query:$search,first:100,after:$cursor){${fields('body:bodyHTML')}}}`;
+const OPEN = `query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:100,after:$cursor){${fields('body')}}}}`;
 
 /** The Notion pages a PR links to. In the link of a page opened over a database, the path is the database and `p` the page. */
 function pagesOf(text: string): string[] {
-  const ids = (text.match(/https:\/\/(?:[\w-]+\.)*notion\.(?:so|com|site)\/[^\s)\]>"'`|]+/gi) ?? []).map(link => {
+  const ids = (text.match(/https:\/\/(?:[\w-]+\.)*notion\.(?:so|com|site)\/[^\s)\]<>"'`|]+/gi) ?? []).map(link => {
     // Anyone can write a PR: a broken address must not stop the others.
     const url = URL.parse(link.replaceAll('&amp;', '&'));
     const idIn = (part?: string | null) => /([0-9a-f]{32})[\W_]*$/i.exec((part ?? '').replaceAll('-', ''))?.[1]?.toLowerCase();
@@ -42,12 +43,6 @@ function pagesOf(text: string): string[] {
   });
   return [...new Set(ids)].filter(id => id !== undefined);
 }
-
-/** A PR without its hidden comments. One that is never closed hides the rest, when it starts a line. */
-const shown = (body: string | null) => (body ?? '')
-  // In one pass: whichever starts first wins, a comment or a code that shows its marks.
-  .replace(/<!--[\s\S]*?-->|(`{3,}|~{3,})[\s\S]*?\1|(`+)[^\n]*?\2/g, part => (part.startsWith('<!--') ? '' : part.replace(/<!--|-->/g, '')))
-  .replace(/^ {0,3}<!--[\s\S]*/m, '');
 
 export function watchMerges(ctx: any, readPage: (id: string) => Promise<Page>) {
   const children = new Set<ReturnType<typeof spawn>>();
@@ -108,7 +103,7 @@ export function watchMerges(ctx: any, readPage: (id: string) => Promise<Page>) {
       for (const {number, body, mergedAt: date} of found) {
         const mergedAt = Date.parse(date);
         if (mergedAt < dates.since) continue;
-        const pages = pagesOf(shown(body));
+        const pages = pagesOf(body ?? '');
         if (pages.length > MAX_PAGES) continue;
         for (const page of pages) items[`${repo}#${number}:${page}`] ??= {repo, number, page, mergedAt, tries: 0};
       }
@@ -171,7 +166,6 @@ export function watchMerges(ctx: any, readPage: (id: string) => Promise<Page>) {
       const waiting = Map.groupBy(toDo, m => m.page);
       // Everyone's, and all of them: a single one keeps its ticket waiting.
       const open = waiting.size ? (await Promise.all(wanted.map(repo => readAll(repo, OPEN)))).flat() : [];
-      // Hidden links count here: at worst, the ticket waits.
       const held = new Set(open.flatMap(pr => pagesOf(pr.body ?? '')));
       for (const page of late.keys()) if (!waiting.has(page) || held.has(page)) late.delete(page);
       let sent = 0;
