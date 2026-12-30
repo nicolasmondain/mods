@@ -57,7 +57,9 @@ themes/<name>/    optional themes that go with a mod
 1. Create `mods/<id>/` with the files above. The id is lowercase, with dashes.
 2. Keep keys and tokens out of the files: declare them as `secrets` in `mod.json`.
 3. Put third-party files in `vendor/`, with their licenses.
-4. Add a line to the table above.
+4. In a page of your own, use the controls of n8n Werk: copy `werk.css` from another mod and follow [AGENTS.md](AGENTS.md).
+5. Run `node --test design.test.mjs`.
+6. Add a line to the table above.
 
 ## Add an icon pack
 
