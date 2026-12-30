@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Obsidian</title>
+<link rel="stylesheet" href="werk.css">
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+<aside>
+  <header>
+    <div>
+      <strong id="name">Obsidian</strong>
+      <span id="count" role="status">Reading the vault…</span>
+    </div>
+    <button id="refresh" type="button" class="werk-btn werk-btn-ghost werk-btn-sm" title="Refresh"><werk-icon name="refresh-cw"></werk-icon></button>
+  </header>
+  <input id="filter" type="search" class="werk-input" placeholder="Filter by name or #tag" aria-label="Filter by name or #tag" autocomplete="off" spellcheck="false">
+  <div id="tree" role="tree" aria-label="Notes"></div>
+  <p id="nothing" class="werk-empty" hidden>No note matches this filter.</p>
+</aside>
+<main>
+  <div id="bar" hidden>
+    <fieldset id="modes" class="werk-tabs">
+      <legend>Show</legend>
+      <label class="werk-tab"><input type="radio" name="mode" value="note">Note</label>
+      <label class="werk-tab"><input type="radio" name="mode" value="graph">Graph</label>
+    </fieldset>
+    <div id="choices" hidden>
+      <label>View
+        <select form="display" name="view" class="werk-select">
+          <option value="brain">Brain</option>
+          <option value="force">Force-directed graph</option>
+          <option value="chord">Chord diagram</option>
+          <option value="matrix">Adjacency matrix</option>
+          <option value="arc">Arc diagram</option>
+          <option value="sankey">Sankey diagram</option>
+          <optgroup label="Groups in circles">
+            <option value="projects">Projects</option>
+            <option value="topics">Topics</option>
+            <option value="links">Links</option>
+            <option value="overview">Overview</option>
+          </optgroup>
+        </select>
+      </label>
+      <fieldset class="werk-tabs" data-choice="dims">
+        <legend>Dimensions</legend>
+        <label class="werk-tab"><input type="radio" form="display" name="dims" value="2" checked>2D</label>
+        <label class="werk-tab"><input type="radio" form="display" name="dims" value="3">3D</label>
+      </fieldset>
+      <label data-choice="tint">Color by
+        <select form="display" name="tint" class="werk-select">
+          <option value="region">Region</option>
+          <option value="project">Project</option>
+          <option value="topic">Topic</option>
+        </select>
+      </label>
+      <label data-choice="by">Color by
+        <select form="display" name="by" class="werk-select">
+          <option value="project">Project</option>
+          <option value="topic">Topic</option>
+        </select>
+      </label>
+      <label data-choice="group"><span id="grouping">Group by</span>
+        <select form="display" name="group" class="werk-select">
+          <option value="project">Project</option>
+          <option value="topic" selected>Topic</option>
+        </select>
+      </label>
+    </div>
+  </div>
+  <article id="note" tabindex="0" hidden></article>
+  <section id="graph" aria-label="Graph" hidden>
+    <div id="canvas" role="group" tabindex="0"></div>
+    <details id="side" open>
+      <summary class="werk-fold">Details</summary>
+      <div id="zoom">
+        <button id="further" type="button" class="werk-btn werk-btn-sm" aria-label="Zoom out">&minus;</button>
+        <button id="closer" type="button" class="werk-btn werk-btn-sm" aria-label="Zoom in">+</button>
+        <button id="fit" type="button" class="werk-btn werk-btn-sm">Fit to view</button>
+      </div>
+      <p id="hint"></p>
+      <section>
+        <h2 id="by">Projects</h2>
+        <ul id="legend"></ul>
+      </section>
+      <section>
+        <h2>Links between projects</h2>
+        <div id="pairs"></div>
+        <p id="unpaired" hidden>None yet. A link is a [[note]] of another project, or its GitHub repository, like owner/name#12.</p>
+      </section>
+      <section>
+        <h2>Latest writes</h2>
+        <div id="player">
+          <span id="live"></span>
+          <button id="replay" type="button" class="werk-btn werk-btn-sm">Replay</button>
+        </div>
+        <p id="played"></p>
+        <ul id="latest"></ul>
+      </section>
+      <section>
+        <h2>Display</h2>
+        <form id="display">
+          <label data-choice="tags"><input type="checkbox" class="werk-checkbox" name="tags" checked>Tags</label>
+          <label data-choice="orphans"><input type="checkbox" class="werk-checkbox" name="orphans" checked>Points without links</label>
+          <label data-choice="paused"><input type="checkbox" class="werk-checkbox" name="paused">Pause the animation</label>
+          <label data-choice="reach">Link length<input type="range" class="werk-range" name="reach" min="10" max="90" step="5" value="30"></label>
+          <label data-choice="scale">Point size<input type="range" class="werk-range" name="scale" min="0.4" max="2" step="0.1" value="1"></label>
+          <label data-choice="lines">Lines<input type="range" class="werk-range" name="lines" min="0" max="2" step="0.1" value="1"></label>
+        </form>
+      </section>
+    </details>
+  </section>
+  <p id="problem" class="werk-empty" role="alert"></p>
+</main>
+<script type="module" src="page.js"></script>
+</body>
+</html>

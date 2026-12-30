@@ -1,0 +1,114 @@
+/* Werk's own controls, for the pages of mods. The kit Werk gives to mods (.werk-btn, .werk-input…) differs from what
+   the app uses, so this sheet sets it right, after components/ui and menu-styles.ts of n8n Werk v0.1.114.
+   The same file is in each mod that has a page, as a mod is copied on its own: change them all together. */
+:root {
+  --werk-hover: rgb(0 0 0 / 5%);
+  --werk-input: rgb(0 0 0 / 20%);
+  --werk-fill: transparent;
+  --werk-ring: rgb(0 0 0 / 40%);
+}
+:root[data-color-mode='dark'] {
+  --werk-hover: rgb(255 255 255 / 10%);
+  --werk-input: rgb(255 255 255 / 20%);
+  --werk-fill: rgb(255 255 255 / 6%);
+  --werk-ring: rgb(255 255 255 / 70%);
+}
+
+:is(button.werk-btn, input.werk-input, textarea.werk-textarea, select.werk-select, span.werk-badge, .werk-tabs, .werk-tab, input.werk-checkbox, input.werk-range) { box-sizing: border-box; }
+
+/* Button: outlined, or -primary (ink, never pink), -ghost, -danger. 28px high, 24px with -sm. */
+button.werk-btn { height: 28px; gap: 4px; padding: 0 10px; border-color: var(--color-hairline); border-radius: var(--radius-control); background: var(--color-canvas); color: var(--color-ink); font: 500 12.8px/1 var(--font-sans); white-space: nowrap; }
+:where(:root[data-color-mode='dark']) button.werk-btn { border-color: var(--werk-input); background: var(--werk-fill); }
+button.werk-btn-sm { height: 24px; padding: 0 8px; font-size: 12px; }
+:root button.werk-btn:hover:not(:disabled) { background: var(--werk-hover); }
+:root button.werk-btn-primary { border-color: transparent; background: var(--color-ink); color: var(--color-surface); }
+:root button.werk-btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--color-ink) 85%, transparent); filter: none; }
+:root button.werk-btn-ghost { border-color: transparent; background: transparent; }
+:root button.werk-btn-danger { border-color: transparent; background: color-mix(in srgb, var(--color-danger) 10%, transparent); color: var(--color-danger); }
+:root button.werk-btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--color-danger) 20%, transparent); }
+button.werk-btn:is(:disabled, [aria-disabled='true']) { opacity: .5; }
+
+/* Input and textarea */
+input.werk-input, textarea.werk-textarea { border-color: var(--werk-input); border-radius: var(--radius-control); background: var(--werk-fill); color: var(--color-ink); font: 400 13px/18px var(--font-sans); }
+input.werk-input { height: 32px; padding: 0 10px; }
+textarea.werk-textarea { min-height: 64px; padding: 8px 10px; field-sizing: content; }
+input.werk-input:focus, textarea.werk-textarea:focus { border-color: var(--werk-ring); box-shadow: none; }
+:is(input.werk-input, textarea.werk-textarea):disabled { opacity: .5; cursor: not-allowed; }
+
+/* The focus of the keyboard, the same on every control. */
+:is(button.werk-btn, input.werk-input, textarea.werk-textarea, input.werk-checkbox, .werk-tab):focus-visible, .werk-tab:has(:focus-visible) { outline: none; border-color: var(--werk-ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--werk-ring) 50%, transparent); }
+
+/* Badge: its corners are those of a button, not a pill. */
+span.werk-badge { padding: 0 8px; border-radius: var(--radius-control); font: 500 12px/1 var(--font-sans); white-space: nowrap; }
+span.werk-badge:not(.werk-badge-good, .werk-badge-warn, .werk-badge-bad) { background: color-mix(in srgb, var(--color-ink) 8%, transparent); color: var(--color-body); }
+
+/* Tabs: buttons, or labels around radio buttons. */
+.werk-tabs { height: 32px; gap: 0; padding: 3px; border-radius: var(--radius-control); background: var(--color-surface-card); }
+.werk-tab { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 100%; padding: 0 8px; border: 1px solid transparent; border-radius: calc(var(--radius-control) - 2px); color: var(--color-muted); font: 500 13px/1 var(--font-sans); white-space: nowrap; }
+.werk-tab:is(.active, [aria-selected='true']), .werk-tab:has(:checked) { background: var(--color-canvas); color: var(--color-ink); box-shadow: 0 1px 2px rgb(0 0 0 / 6%); }
+:where(:root[data-color-mode='dark']) :is(.werk-tab.active, .werk-tab[aria-selected='true'], .werk-tab:has(:checked)) { border-color: var(--werk-input); background: var(--werk-fill); }
+
+/* Checkbox */
+input.werk-checkbox { appearance: none; display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; margin: 0; vertical-align: middle; border: 1px solid var(--werk-input); border-radius: 4px; background: var(--color-surface); cursor: pointer; }
+input.werk-checkbox:checked { border-color: var(--color-primary); background: var(--color-primary); }
+input.werk-checkbox:checked::before { content: ''; width: 12px; height: 12px; background: var(--color-on-primary); mask: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>') center / contain no-repeat; }
+input.werk-checkbox:disabled { opacity: .5; cursor: not-allowed; }
+
+/* Slider: Werk has none, so this one is drawn from its colours and the thumb of its switch. */
+input.werk-range { appearance: none; height: 16px; margin: 0; background: transparent; cursor: pointer; }
+input.werk-range::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--werk-input); }
+input.werk-range::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border: 0; border-radius: 50%; background: var(--color-ink); }
+input.werk-range:focus-visible { outline: none; }
+input.werk-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px color-mix(in srgb, var(--werk-ring) 50%, transparent); }
+input.werk-range:disabled { opacity: .5; cursor: not-allowed; }
+
+/* Fold: a <summary>, with Werk's chevron instead of the triangle of the browser. */
+summary.werk-fold { display: flex; align-items: center; gap: 6px; list-style: none; cursor: pointer; }
+summary.werk-fold::-webkit-details-marker { display: none; }
+summary.werk-fold::before { content: ''; flex: none; width: 12px; height: 12px; background: var(--color-muted); mask: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>') center / contain no-repeat; transition: rotate .12s; }
+details[open] > summary.werk-fold::before { rotate: 90deg; }
+@media (prefers-reduced-motion: reduce) {
+  summary.werk-fold::before { transition: none; }
+}
+
+/* Dropdown */
+select.werk-select {
+  --ring: rgb(0 0 0 / 40%);
+  --hover: rgb(0 0 0 / 5%);
+  --chevron: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>');
+  --check: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>');
+}
+:root[data-color-mode='dark'] select.werk-select { --ring: rgb(255 255 255 / 70%); --hover: rgb(255 255 255 / 10%); }
+
+select.werk-select, select.werk-select::picker(select) { appearance: base-select; }
+select.werk-select {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; height: 32px; min-width: 0; padding: 0 8px 0 10px; overflow: hidden;
+  border: 1px solid var(--color-hairline-strong); border-radius: var(--radius-control); background: transparent;
+  color: var(--color-ink); font: 400 13px/18px var(--font-sans); white-space: nowrap; user-select: none;
+}
+select.werk-select:hover { background: transparent; border-color: color-mix(in srgb, var(--color-ink) 30%, transparent); }
+select.werk-select:focus { box-shadow: none; }
+select.werk-select:is(:focus-visible, :open) { outline: none; border-color: var(--ring); }
+select.werk-select:focus-visible:not(:open) { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
+select.werk-select:disabled { opacity: .5; cursor: not-allowed; }
+/* Nothing chosen yet: the text is a hint. */
+select.werk-select:has(option[value='']:checked) { color: var(--color-muted); }
+select.werk-select::picker-icon { content: ''; flex: none; width: 16px; height: 16px; background: var(--color-muted); mask: var(--chevron) center / contain no-repeat; transition: rotate .15s; }
+select.werk-select:open::picker-icon { rotate: 180deg; }
+
+select.werk-select::picker(select) {
+  width: anchor-size(width); min-width: 176px; max-height: 296px; margin: 4px 0; padding: 4px; overflow-y: auto; overscroll-behavior: contain;
+  border: 1px solid var(--color-hairline); border-radius: 8px; background: var(--color-surface); color: var(--color-ink);
+  box-shadow: 0 8px 28px rgb(20 20 40 / 12%), 0 1px 3px rgb(0 0 0 / 6%);
+}
+select.werk-select option { display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 0 8px; border-radius: var(--radius-xs); color: var(--color-ink); font: 400 13px/18px var(--font-sans); cursor: default; }
+select.werk-select option[hidden] { display: none; }
+select.werk-select option:is(:hover, :focus-visible) { outline: none; background: var(--hover); }
+select.werk-select option:disabled { opacity: .5; }
+select.werk-select option::checkmark { content: ''; order: 1; flex: none; width: 14px; height: 14px; margin-left: auto; background: var(--color-attention-ink); mask: var(--check) center / contain no-repeat; }
+select.werk-select optgroup { padding: 0; color: var(--color-muted-soft); font: 500 12px/16px var(--font-sans); }
+select.werk-select option + optgroup { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--color-hairline-soft); }
+
+@media (prefers-reduced-motion: reduce) {
+  select.werk-select::picker-icon { transition: none; }
+}
