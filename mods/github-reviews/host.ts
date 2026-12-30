@@ -476,7 +476,7 @@ function contexteFil(r: Ref): string {
     pourquoi && `Why: ${pourquoi}${adorno.aJour ? '' : ' (analysis of an older commit)'}`,
     claude && `Product: ${court(claude.produit.resume, 350)} Impact: ${court(claude.produit.impact, 250)}${!pr.head || claude.headSha === pr.head ? '' : ' (analysis of an older commit)'}`,
     claude && `How: ${court(claude.technique.resume, 400)}`,
-    ...(adorno?.points ?? []).slice(0, 6).map((f: any) => `Risk (${f.blocking ? 'blocking' : 'non-blocking'}): ${court(f.title, 130)}${f.file ? ` [${court(f.file, 120)}:${f.line}]` : ''}`),
+    ...(adorno?.points ?? []).sort((a: any, b: any) => Number(!!b.blocking) - Number(!!a.blocking)).slice(0, 6).map((f: any) => `Risk (${f.blocking ? 'blocking' : 'non-blocking'}): ${court(f.title, 130)}${f.file ? ` [${court(f.file, 120)}:${f.line}]` : ''}`),
     ...(claude?.technique.attention ?? []).slice(0, 5).map((t: string) => `Review closely: ${court(t, 160)}`),
   ].filter(Boolean);
   const debut = `This thread is about the pull request ${r.key} (https://github.com/${r.repo}/pull/${r.number}), which the user is reviewing. Help them understand it and judge its risks.

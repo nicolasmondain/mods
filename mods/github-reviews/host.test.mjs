@@ -561,13 +561,14 @@ test('an answer too long for one call of the tool is complete over the next ones
 test('the longest summary keeps the start of the description and closes its data block', async () => {
   const long = 'word '.repeat(200);
   const points = Array.from({length: 6}, (_, i) => ({status: 'kept', blocking: false, title: `Point ${i} ${long}`, file: `src/${'deep/'.repeat(30)}a.ts`, line: i}));
-  ecrire('.adorno/runs/review-requested-20260110T000000-1-1/pr-90/analysis.json', {repo: 'acme/app', number: 90, headSha: 'old', analyzedAt: '2026-01-10T00:00:00Z', summary: {context: long, goal: long}, findings: points});
+  ecrire('.adorno/runs/review-requested-20260110T000000-1-1/pr-90/analysis.json', {repo: 'acme/app', number: 90, headSha: 'old', analyzedAt: '2026-01-10T00:00:00Z', summary: {context: long, goal: long}, findings: [...points, {...points[0], blocking: true, title: 'Data loss'}]});
   github({si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(90), title: long, body: `How it works. ${long}`, baseRefName: long, headRefName: long, state: 'OPEN'}}}});
   const app = demarrer();
   assert.ok((await app.rpc.discuter({repo: 'acme/app', number: 90})).ok);
   const contexte = app.contexte('fil-1');
   assert.ok(contexte.length <= 3900 && contexte.endsWith('\n</pr_data>'), String(contexte.length));
   assert.ok(contexte.includes('\nDescription: How it works.'));
+  assert.match(contexte.match(/^Risk .*/m)[0], /^Risk \(blocking\): Data loss/); // the last one found, and the first to know
 });
 
 test('without an analysis, the thread starts from the description and stays within the limit', async () => {
