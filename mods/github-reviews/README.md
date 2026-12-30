@@ -60,7 +60,9 @@ Pending comments stay visible to you alone until you send the review. **Editing 
 - `threads.create`, `threads.prompt`: open the thread of a PR and give it the summary of the PR.
 - `agent.tools`: let the agent of that thread read the PR, its analyses and your drafts. What it reads goes to the model of the thread.
 
-The mod also runs `gh` and `claude` on your computer, and reads `~/.adorno` if it exists. It keeps the names, logins and teams of the members of your organizations in its own storage, on your computer, with the files you marked as viewed. The analysis sends the PR's title, description and diff to Claude through your Claude Code account, and uses its quota or credit. Check that you may do this with private code.
+The summary of the PR (title, branches, analyses or start of the description) goes to the model of its thread with each message, even when the agent reads nothing.
+
+The mod also runs `gh` and `claude` on your computer, and reads `~/.adorno` if it exists. It keeps the names, logins and teams of the members of your organizations in its own storage, on your computer, with the files you marked as viewed and, for each PR that has a thread, its title, branches and the start of its description. The analysis sends the PR's title, description and diff to Claude through your Claude Code account, and uses its quota or credit. Check that you may do this with private code, and that you may send it to the model of the thread too.
 
 ## Tests
 
