@@ -27,7 +27,7 @@ Each PR has three tabs:
 - **Analysis**: what changes for the product, and how the code does it. It runs when you ask for it.
 - **Comments**: each comment with its code, to edit, mark as ready or delete, then the final text.
 
-**Review changes**, on the right of the tabs, opens the window that sends the review: the decision (comment, approve or request changes), the comments that go out, the final text, and what still prevents the send. **Post to GitHub** sends it right away, and so does `⌘↵` (`Ctrl ↵` outside macOS).
+**Review changes**, at the top right of the PR, opens the window that sends the review: the decision (comment, approve or request changes), the comments that go out, the final text, and what still prevents the send. **Post to GitHub** sends it right away, and so does `⌘↵` (`Ctrl ↵` outside macOS).
 
 ## Review rules
 
