@@ -45,9 +45,9 @@ function pagesOf(text: string): string[] {
 
 /** A PR without its hidden comments. One that is never closed hides the rest, when it starts a line. */
 const shown = (body: string | null) => (body ?? '')
-  // A mark shown as code starts no comment.
-  .replace(/```[\s\S]*?```|`[^`\n]*`/g, code => code.replace(/<!--|-->/g, ''))
-  .replace(/<!--[\s\S]*?-->/g, '').replace(/^ {0,3}<!--[\s\S]*/m, '');
+  // In one pass: whichever starts first wins, a comment or a code that shows its marks.
+  .replace(/<!--[\s\S]*?-->|(`{3,}|~{3,})[\s\S]*?\1|(`+)[^\n]*?\2/g, part => (part.startsWith('<!--') ? '' : part.replace(/<!--|-->/g, '')))
+  .replace(/^ {0,3}<!--[\s\S]*/m, '');
 
 export function watchMerges(ctx: any, readPage: (id: string) => Promise<Page>) {
   const children = new Set<ReturnType<typeof spawn>>();

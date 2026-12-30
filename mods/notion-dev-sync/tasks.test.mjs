@@ -1057,3 +1057,11 @@ test('merged PRs are read to the last one, and the name of a repo in any case', 
   await checkAt(t, werk, 5);
   assert.deepEqual([sentPages(werk), view(werk).warning], [[idOf(1)], null]);
 });
+
+test('a code mark in a hidden comment neither hides a link nor shows one', async t => {
+  const werk = await startMerging(t);
+  const bodies = [`<!-- Use the \` key --> ${link(1)} and \`x\``, `Text <!-- see \` ${link(2)} --> and \`x\``, `~~~\n<!-- open\n~~~\n${link(3)}`, `\`\`<!--\`\` ${link(4)}`];
+  github({merged: bodies.map((body, i) => pr(i + 1, body))});
+  await checkAt(t, werk, 5);
+  assert.deepEqual(sentPages(werk), [1, 3, 4].map(idOf));
+});
