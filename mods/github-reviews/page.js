@@ -951,7 +951,7 @@ function fenetre(ouverte, focus = true) {
 function revue() {
   const n = S.d.review.comments.length;
   return [
-    h('button', {type: 'button', class: 'action principale', 'aria-haspopup': 'dialog', 'aria-expanded': String(S.fenetre), 'data-cle': 'revue', onclick: () => fenetre(!S.fenetre)}, h('span', null, 'Review', h('span', {class: 'large'}, ' changes')), n > 0 && h('span', {class: 'nombre'}, String(n)), icone('chevron-down', 12)),
+    h('button', {type: 'button', class: 'werk-btn werk-btn-primary principale', 'aria-haspopup': 'dialog', 'aria-expanded': String(S.fenetre), 'data-cle': 'revue', onclick: () => fenetre(!S.fenetre)}, h('span', null, 'Review', h('span', {class: 'large'}, ' changes')), n > 0 && h('span', {class: 'nombre'}, String(n)), icone('chevron-down', 12)),
     S.fenetre && panneau(),
   ].filter(Boolean);
 }
