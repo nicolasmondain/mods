@@ -1,6 +1,6 @@
 // node --test tasks.test.mjs
 import assert from 'node:assert/strict';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {after, afterEach, test} from 'node:test';
@@ -34,7 +34,7 @@ const features = count => Array.from({length: count}, (_, i) => feature(i + 1));
 /** Starts the mod on a made-up Werk and a made-up Notion, and waits for its first check. */
 async function start({threads = [], stored = new Map(), settings = SETTINGS, ...given} = {}) {
   save(settings);
-  const werk = {features: features(2), requests: [], pages: {}, projects: PROJECTS, threads, stored, methods: {}, pills: new Map(), tools: new Set(), queries: [], read: [], lists: [], opened: [], notices: [], told: [], ...given};
+  const werk = {features: features(2), requests: [], pages: {}, projects: PROJECTS, threads, stored, methods: {}, pills: new Map(), tools: new Set(), queries: [], read: [], lists: [], opened: [], notices: [], told: [], events: [], ...given};
   mod.onStart({
     modId: 'notion-dev-sync',
     folderPath: join(home, 'notion-dev-sync'),
@@ -78,6 +78,7 @@ async function start({threads = [], stored = new Map(), settings = SETTINGS, ...
       openExternal: async url => werk.opened.push(url),
       openThread: async id => werk.opened.push(id),
     },
+    triggers: {register: event => (werk.event = event), emit: (id, event) => werk.events.push({id, ...event})},
     emit: name => werk.told.push(name),
     log: {warn() {}},
   });
@@ -467,6 +468,13 @@ test('a mistake in the settings is named, and the list stays as it was', async (
     [{...SETTINGS, defaultProject: ' '}, /"defaultProject" must be a text/],
     ...['label', 'title', 'person', 'status', 'closed'].map(name => [{...SETTINGS, databases: {feature: {...db, [name]: ' '}}}, new RegExp(`"databases.feature.${name}" must be a`)]),
     [{...SETTINGS, startedElsewhere: {name: 'Other app'}}, /"startedElsewhere\.file" must be/],
+    [{...SETTINGS, mergedPrs: {repos: []}}, /"mergedPrs\.repos" must be/],
+    [{...SETTINGS, mergedPrs: {repos: ['my-app']}}, /"mergedPrs\.repos" must be .*owner\/name/],
+    [{...SETTINGS, mergedPrs: {repos: ['my-org/my-app']}}, /"databases" must have at least one with "merged"/],
+    [{...SETTINGS, databases: {feature: {...db, merged: {status: ' '}}}}, /"databases\.feature\.merged\.status" must be a text/],
+    [{...SETTINGS, databases: {feature: {...db, merged: {status: 'Done'}}}}, /"databases\.feature\.merged\.status" must be a status that is not in/],
+    [{...SETTINGS, databases: {feature: {...db, merged: {status: 'Merged', leaveAlone: ['Merged']}}}}, /"databases\.feature\.merged\.status" must be a status that is not in/],
+    [{...SETTINGS, databases: {feature: {...db, merged: {status: 'Merged', leaveAlone: 'Live'}}}}, /"databases\.feature\.merged\.leaveAlone" must be a list/],
   ]) {
     save(settings);
     await recheck(werk);
@@ -511,6 +519,313 @@ test('Notion is only read, and no right to write is asked for', async () => {
   await recheck(werk);
   assert.deepEqual([...werk.tools].sort(), ['notion/notion-fetch', 'notion/notion-query-data-sources']);
   const {permissions, mcp} = JSON.parse(readFileSync(new URL('mod.json', import.meta.url), 'utf8'));
-  assert.deepEqual(permissions, ['ui.slots', 'mcp.read', 'workspace.read']);
+  assert.deepEqual(permissions, ['ui.slots', 'mcp.read', 'workspace.read', 'bots.triggers', 'network']);
   assert.deepEqual(mcp, {notion: ['notion-query-data-sources', 'notion-fetch']});
+});
+
+// --- Merged PRs, with a made-up `gh` that the mod finds before the real one ---
+
+const GITHUB = join(home, 'github.json');
+const ASKED = join(home, 'asked.log');
+mkdirSync(join(home, '.local', 'bin'), {recursive: true});
+writeFileSync(join(home, '.local', 'bin', 'gh'), `#!${process.execPath}
+const fs = require('node:fs');
+const {query, variables} = JSON.parse(fs.readFileSync(0, 'utf8'));
+const github = JSON.parse(fs.readFileSync(${JSON.stringify(GITHUB)}, 'utf8'));
+const kind = query.includes('search(') ? 'merged' : 'open';
+fs.appendFileSync(${JSON.stringify(ASKED)}, kind + '\\n');
+const from = Number(variables.cursor ?? 0);
+if (github.fails === kind && from >= (github.failsFrom ?? 0)) {
+  console.error('gh: ' + github.says);
+  process.exit(1);
+}
+const repo = variables.owner + '/' + variables.name;
+const since = Date.parse(/merged:>=(\\S+)/.exec(variables.search ?? '')?.[1] ?? 0);
+const all = (github[kind] ?? []).filter(pr => pr.repo === repo && (kind === 'open' || Date.parse(pr.mergedAt) >= since));
+const page = {nodes: all.slice(from, from + 100), pageInfo: {hasNextPage: from + 100 < all.length, endCursor: String(from + 100)}};
+const answer = () => console.log(JSON.stringify({data: {repository: {defaultBranchRef: {name: 'main'}, pullRequests: page}, search: page}}));
+if (github.slow) setTimeout(answer, 60_000);
+else answer();
+`, {mode: 0o755});
+
+const APP = 'my-org/my-app';
+const API = 'my-org/my-api';
+const {feature: featureDb, request: requestDb} = SETTINGS.databases;
+const MERGING = {
+  ...SETTINGS,
+  mergedPrs: {repos: [APP, API]},
+  databases: {feature: {...featureDb, merged: {status: '🚀 Next release', leaveAlone: ['Live']}}, request: {...requestDb, merged: {status: '✈️ Shipping'}}},
+};
+const T0 = Date.parse('2030-01-10T09:00:00Z');
+const MINUTE = 60_000;
+const link = n => `https://www.notion.so/Task-${n}-${idOf(n)}?pvs=4`;
+const pr = (number, body, {minute = 1, ...more} = {}) => ({repo: APP, number, body, baseRefName: 'main', mergedAt: new Date(T0 + minute * MINUTE).toISOString(), ...more});
+const github = (state = {}) => writeFileSync(GITHUB, JSON.stringify(state));
+const asked = () => (existsSync(ASKED) ? readFileSync(ASKED, 'utf8').trim().split('\n') : []);
+
+/** Turns the feature on at T0, with nothing merged yet. The tickets 1 to 9 are in review. */
+async function startMerging(t, given = {}) {
+  t.mock.timers.enable({apis: ['Date'], now: T0});
+  rmSync(ASKED, {force: true});
+  github();
+  const pages = Object.fromEntries(Array.from({length: 9}, (_, i) => [idOf(i + 1), {Stage: 'In review', Summary: `Task ${i + 1}`}]));
+  return start({settings: MERGING, pages, ...given});
+}
+const checkAt = (t, werk, minute) => (t.mock.timers.setTime(T0 + minute * MINUTE), recheck(werk));
+const sent = werk => werk.events.map(e => Object.fromEntries(e.details.map(d => [d.label, d.value])));
+const sentPages = werk => sent(werk).map(e => e.Page);
+
+test('without repos in the settings, gh is not run and nothing is sent or stored', async () => {
+  rmSync(ASKED, {force: true});
+  github({merged: [pr(1, link(1))]});
+  const werk = await start();
+  assert.deepEqual([asked(), werk.events, werk.stored.has('merges')], [[], [], false]);
+});
+
+test('a merged PR sends its ticket, with the exact names of its own database', async t => {
+  const werk = await startMerging(t);
+  werk.pages[idOf(2)] = {database: 'collection://requests', State: 'Approved'};
+  github({merged: [pr(1, link(1)), pr(2, link(2), {repo: API})]});
+  await checkAt(t, werk, 5);
+  assert.deepEqual(sent(werk), [
+    {Page: idOf(1), Database: 'collection://features', Property: 'Stage', 'Current status': 'In review', 'New status': '🚀 Next release'},
+    {Page: idOf(2), Database: 'collection://requests', Property: 'State', 'Current status': 'Approved', 'New status': '✈️ Shipping'},
+  ]);
+  assert.deepEqual(new Set(werk.events.map(e => e.id)), new Set(['merged']));
+  assert.equal(view(werk).warning, null);
+});
+
+test('a PR merged before the repo was added is never sent, after a restart too', async t => {
+  const werk = await startMerging(t);
+  github({merged: [pr(1, link(1), {minute: -1})]});
+  await checkAt(t, werk, 5);
+  mod.onStop();
+  t.mock.timers.setTime(T0 + 10 * MINUTE);
+  const again = await start({settings: MERGING, stored: werk.stored, pages: werk.pages});
+  assert.deepEqual([werk.events, again.events], [[], []]);
+});
+
+test('a ticket waits for its last open PR, in any repo, and a PR closed without a merge does not hold it', async t => {
+  const werk = await startMerging(t);
+  const merged = [pr(1, link(1))];
+  for (const [minute, open] of [[5, [pr(2, link(1), {isDraft: true})]], [10, [pr(3, `See https://app.notion.com/p/${dashed(1)}`, {repo: API})]]]) {
+    github({merged, open});
+    await checkAt(t, werk, minute);
+    assert.deepEqual(werk.events, []);
+  }
+  github({merged});
+  await checkAt(t, werk, 15);
+  assert.deepEqual(sentPages(werk), [idOf(1)]);
+});
+
+test('an open PR far down the list holds its ticket too', async t => {
+  const werk = await startMerging(t);
+  github({merged: [pr(1, link(1))], open: [...Array.from({length: 100}, (_, i) => pr(i + 10, '')), pr(500, link(1))]});
+  await checkAt(t, werk, 5);
+  assert.deepEqual(werk.events, []);
+});
+
+test('a page is found however its link is written, and a link in a comment is not one', async t => {
+  const werk = await startMerging(t);
+  const bodies = [
+    `[Task](https://www.notion.so/${dashed(1)})`,
+    `<https://app.notion.com/p/my-org/Task-${idOf(2)}?source=copy_link>.`,
+    `https://www.notion.so/${idOf(99)}?v=${idOf(98)}&p=${idOf(3)}&pm=s`,
+    `https://www.notion.so/my-org/${idOf(99)}?p=${dashed(4)}`,
+    `Ticket: https://my-org.notion.site/Task-${idOf(5).toUpperCase()}.`,
+  ];
+  const no = [`<!-- ${link(6)} -->`, `<!-- never closed ${link(7)}`, `https://example.com/${idOf(8)}`, null];
+  for (const [i, body] of bodies.entries()) {
+    github({merged: [...bodies.slice(0, i + 1), ...no].map((b, n) => pr(n + 1, b))});
+    await checkAt(t, werk, 5 + i);
+    assert.equal(sentPages(werk).at(-1), idOf(i + 1), body);
+  }
+  assert.equal(werk.events.length, bodies.length);
+});
+
+test('a PR with two tickets sends each one alone, and two PRs of a ticket send it once', async t => {
+  const werk = await startMerging(t);
+  const merged = [pr(1, `${link(1)} and ${link(2)}`), pr(2, link(1))];
+  github({merged, open: [pr(3, link(2))]});
+  await checkAt(t, werk, 5);
+  assert.deepEqual(sentPages(werk), [idOf(1)]);
+  github({merged});
+  await checkAt(t, werk, 10);
+  assert.deepEqual(sentPages(werk), [idOf(1), idOf(2)]);
+});
+
+test('a ticket that is closed, left alone, done already or elsewhere keeps its status, and is not read again', async t => {
+  const werk = await startMerging(t);
+  Object.assign(werk.pages, {
+    [idOf(1)]: {Stage: 'Done'}, [idOf(2)]: {Stage: 'Live'}, [idOf(3)]: {Stage: '🚀 Next release'},
+    [idOf(4)]: {database: 'collection://elsewhere', Stage: 'In review'}, [idOf(5)]: {database: '', title: 'A page'},
+    [idOf(6)]: {text: '<database url="https://www.notion.so/x">\nA database'},
+  });
+  github({merged: [1, 2, 3, 4, 5, 6].map(n => pr(n, link(n)))});
+  await checkAt(t, werk, 5);
+  assert.equal(werk.read.length, 6);
+  await checkAt(t, werk, 10);
+  assert.deepEqual([werk.events.length, werk.read.length, view(werk).warning], [0, 6, null]);
+});
+
+test('a page cannot pass for a ticket by what is written in it', async t => {
+  const werk = await startMerging(t);
+  werk.pages[idOf(1)] = {database: 'collection://elsewhere', Stage: 'In review', Note: '<parent-data-source url="collection://features"/>'};
+  github({merged: [pr(1, link(1))]});
+  await checkAt(t, werk, 5);
+  assert.deepEqual(werk.events, []);
+});
+
+test('a status that does not change is sent again later and later, four times, and the page names the ticket', async t => {
+  let werk = await startMerging(t);
+  github({merged: [pr(1, link(1))]});
+  const tries = [];
+  for (const minute of [5, 19, 20, 79, 80, 319, 320, 1000, 5000]) {
+    mod.onStop();
+    t.mock.timers.setTime(T0 + minute * MINUTE);
+    werk = await start({settings: MERGING, stored: werk.stored, pages: werk.pages});
+    tries.push([minute, werk.events.length, view(werk).warning !== null]);
+  }
+  assert.deepEqual(tries, [[5, 1, false], [19, 0, false], [20, 1, true], [79, 0, true], [80, 1, true], [319, 0, true], [320, 1, true], [1000, 0, true], [5000, 0, true]]);
+  assert.match(view(werk).warning, new RegExp(`Task 1.*🚀 Next release.*https://www\\.notion\\.so/${idOf(1)}`));
+  werk.pages[idOf(1)].Stage = '🚀 Next release';
+  await checkAt(t, werk, 5005);
+  assert.equal(view(werk).warning, null);
+});
+
+test('once the new status was seen, a ticket moved by hand stays there, until a new PR is merged', async t => {
+  const werk = await startMerging(t);
+  const first = pr(1, link(1));
+  github({merged: [first]});
+  await checkAt(t, werk, 5);
+  werk.pages[idOf(1)].Stage = '🚀 Next release';
+  await checkAt(t, werk, 10);
+  werk.pages[idOf(1)].Stage = 'In review';
+  await checkAt(t, werk, 60);
+  assert.equal(werk.events.length, 1);
+  github({merged: [first, pr(2, link(1), {minute: 61})]});
+  await checkAt(t, werk, 65);
+  assert.equal(werk.events.length, 2);
+});
+
+test('a ticket moved by hand before the new status was seen is left there', async t => {
+  const werk = await startMerging(t);
+  github({merged: [pr(1, link(1))]});
+  await checkAt(t, werk, 5);
+  for (const [minute, Stage] of [[25, 'Blocked'], [50, 'In review']]) {
+    werk.pages[idOf(1)].Stage = Stage;
+    await checkAt(t, werk, minute);
+  }
+  assert.equal(werk.events.length, 1);
+});
+
+test('a PR merged while the mod was off is found when it is back, days later', async t => {
+  const werk = await startMerging(t);
+  mod.onStop();
+  t.mock.timers.setTime(T0 + 7 * 24 * 60 * MINUTE);
+  github({merged: [pr(1, link(1), {minute: 90})]});
+  const back = await start({settings: MERGING, stored: werk.stored, pages: werk.pages});
+  assert.deepEqual(sentPages(back), [idOf(1)]);
+});
+
+test('a finished merge is forgotten once GitHub is no longer asked about its day', async t => {
+  const werk = await startMerging(t);
+  werk.pages[idOf(1)].Stage = 'Done';
+  github({merged: [pr(1, link(1))]});
+  await checkAt(t, werk, 5);
+  assert.equal(Object.keys(werk.stored.get('merges').items).length, 1);
+  await checkAt(t, werk, 3 * 24 * 60);
+  assert.deepEqual(werk.stored.get('merges').items, {});
+  werk.pages[idOf(1)].Stage = 'In review';
+  await checkAt(t, werk, 3 * 24 * 60 + 5);
+  assert.deepEqual(werk.events, []);
+});
+
+test('a PR merged into another branch is not counted', async t => {
+  const werk = await startMerging(t);
+  github({merged: [pr(1, link(1), {baseRefName: 'feat/big'})]});
+  await checkAt(t, werk, 5);
+  assert.deepEqual(werk.events, []);
+});
+
+test('at most five tickets leave at a time, and the others follow', async t => {
+  const werk = await startMerging(t);
+  github({merged: [1, 2, 3, 4, 5, 6, 7].map(n => pr(n, link(n)))});
+  await checkAt(t, werk, 5);
+  assert.equal(werk.events.length, 5);
+  await checkAt(t, werk, 10);
+  assert.deepEqual(sentPages(werk), [1, 2, 3, 4, 5, 6, 7].map(idOf));
+});
+
+test('when GitHub cannot be read, the list is updated, a warning says why, and the next check catches up', async t => {
+  const werk = await startMerging(t);
+  const state = {merged: [pr(1, link(1))], open: Array.from({length: 101}, (_, i) => pr(i + 10, ''))};
+  for (const [i, broken] of [{fails: 'merged', says: 'not logged in'}, {fails: 'open', says: 'server error'}, {fails: 'open', failsFrom: 100, says: 'server error'}].entries()) {
+    github({...state, ...broken});
+    werk.features = features(i + 3);
+    await checkAt(t, werk, 5 + i);
+    assert.deepEqual([view(werk).error, view(werk).groups.start.length, werk.events], [null, i + 3, []]);
+    assert.match(view(werk).warning, new RegExp(`GitHub.*${broken.says}`));
+  }
+  github(state);
+  await checkAt(t, werk, 20);
+  assert.deepEqual([view(werk).warning, sentPages(werk)], [null, [idOf(1)]]);
+});
+
+test('a ticket that cannot be read waits without losing a try, and one not found twice is finished', async t => {
+  const werk = await startMerging(t);
+  github({merged: [pr(1, link(1)), pr(2, link(2))]});
+  const {[idOf(1)]: page} = werk.pages;
+  werk.pages[idOf(1)] = {ok: false, error: 'timed out'};
+  werk.pages[idOf(2)] = {ok: false, text: '{"code":"object_not_found"}'};
+  await checkAt(t, werk, 5);
+  werk.pages[idOf(1)] = {text: 'Another layout'};
+  await checkAt(t, werk, 10);
+  werk.pages[idOf(1)] = page;
+  werk.pages[idOf(2)] = {Stage: 'In review'};
+  await checkAt(t, werk, 15);
+  assert.deepEqual(sentPages(werk), [idOf(1)]);
+});
+
+test('nothing written by others is in what is sent', async t => {
+  const werk = await startMerging(t);
+  werk.pages[idOf(1)].Summary = 'MARK in the ticket';
+  github({merged: [pr(1, `MARK in the PR ${link(1)}`, {title: 'MARK in the title'})]});
+  await checkAt(t, werk, 5);
+  assert.equal(werk.events.length, 1);
+  assert.doesNotMatch(JSON.stringify(werk.events), /MARK/);
+});
+
+test('a mod stopped while it asks GitHub sends and stores nothing more, and does not wait for it', async t => {
+  const werk = await startMerging(t);
+  github({merged: [pr(1, link(1))], slow: true});
+  t.mock.timers.setTime(T0 + 5 * MINUTE);
+  const before = asked().length;
+  werk.methods.check();
+  while (asked().length === before) await new Promise(resolve => setTimeout(resolve, 10));
+  const stored = JSON.stringify(werk.stored.get('merges'));
+  mod.onStop();
+  await idle(werk);
+  assert.deepEqual([werk.events, JSON.stringify(werk.stored.get('merges'))], [[], stored]);
+});
+
+test('a repo taken out of the settings is forgotten, and starts again from the day it is back', async t => {
+  const werk = await startMerging(t);
+  github({merged: [pr(1, link(1))]});
+  save(SETTINGS);
+  await checkAt(t, werk, 5);
+  assert.deepEqual(werk.stored.get('merges'), {repos: {}, items: {}});
+  save(MERGING);
+  await checkAt(t, werk, 10);
+  await checkAt(t, werk, 15);
+  assert.deepEqual(werk.events, []);
+});
+
+test('a restart without settings keeps the merges for when they are back', async t => {
+  const werk = await startMerging(t);
+  mod.onStop();
+  const stored = JSON.stringify(werk.stored.get('merges'));
+  const back = await start({settings: null, stored: werk.stored, pages: werk.pages});
+  assert.match(view(back).error, /settings are missing/);
+  assert.equal(JSON.stringify(back.stored.get('merges')), stored);
 });

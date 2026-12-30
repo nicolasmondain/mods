@@ -75,7 +75,9 @@ function parts({start, board, ...others}, projects) {
 
 function tell(...problems) {
   const text = problems.filter(Boolean).join('\n');
-  if ($('problem').textContent !== text) $('problem').textContent = text;
+  if ($('problem').textContent === text) return;
+  // The split keeps each address, at the odd places.
+  $('problem').replaceChildren(...text.split(/(https:\/\/\S+)/).map((part, i) => (i % 2 ? el('a', {href: part}, part) : part)));
 }
 
 function draw({at, error, warning, reading, projects, groups}) {
