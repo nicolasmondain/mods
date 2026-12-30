@@ -150,3 +150,54 @@ test('sums up the checks, with the time each one took', () => {
   assert.deepEqual(checks.map(c => R.duree(c, Date.parse(at(30)))), ['7s', '', '6m', '30s', '', '']);
   assert.deepEqual([59, 60, 180].map(s => R.duree({startedAt: at(0), completedAt: at(s)})), ['59s', '1m', '3m']);
 });
+
+const equipe = (slug, nom) => ({cle: `acme/${slug}`, nom});
+const [PLATFORM, DATA, WEB, OPS] = [equipe('platform', 'Platform'), equipe('squad-data', 'Squad data'), equipe('web', 'Web'), equipe('ops', 'Ops')];
+const demande = (extra = {}) => ({direct: false, nommee: null, cachee: false, equipes: [], ...extra});
+// ana is in three squads, not in Ops
+const SQUADS = {equipes: [{...WEB, membres: ['ana']}, {...PLATFORM, membres: ['ana', 'bo']}, {...DATA, membres: ['ana']}, {...OPS, membres: ['bo']}], personnes: []};
+
+test('a review requested by name is direct', () => {
+  assert.deepEqual(R.origine(demande({direct: true}), SQUADS, 'ana'), {direct: 'Direct', equipe: '', infobulle: '', phrase: 'Review requested from you directly'});
+});
+
+test('a review requested through one team gives its name, and its org/slug as tooltip', () => {
+  const o = R.origine(demande({nommee: DATA, equipes: [DATA]}), SQUADS, 'ana');
+  assert.deepEqual(o, {direct: '', equipe: 'via Squad data', infobulle: 'acme/squad-data', phrase: 'Review requested through Squad data'});
+});
+
+test('several teams: the row counts the others, the tooltip and the header name them all', () => {
+  const o = R.origine(demande({nommee: WEB, equipes: [WEB, DATA, PLATFORM]}), SQUADS, 'ana');
+  assert.equal(o.equipe, 'via Platform +2');
+  assert.equal(o.infobulle, 'acme/platform, acme/squad-data, acme/web');
+  assert.equal(o.phrase, 'Review requested through Platform, Squad data, Web');
+});
+
+test('by name and through teams: both show, joined by "and" in the header', () => {
+  const o = R.origine(demande({direct: true, equipes: [DATA, PLATFORM]}), SQUADS, 'ana');
+  assert.deepEqual([o.direct, o.equipe], ['Direct', 'via Platform +1']);
+  assert.equal(o.phrase, 'Review requested from you directly and through Platform, Squad data');
+});
+
+test('a team GitHub hides is "a team", unless one of mine is known', () => {
+  const cachee = demande({cachee: true});
+  assert.deepEqual(R.origine(cachee, SQUADS, 'ana'), {direct: '', equipe: 'via a team', infobulle: '', phrase: 'Review requested through a team'});
+  assert.equal(R.origine({...cachee, direct: true}, SQUADS, 'ana').phrase, 'Review requested from you directly and through a team');
+  assert.equal(R.origine({...cachee, equipes: [DATA]}, SQUADS, 'ana').equipe, 'via Squad data');
+});
+
+test('no request for me has no origin', () => {
+  assert.equal(R.origine(undefined, SQUADS, 'ana'), null);
+  assert.equal(R.origine(demande(), SQUADS, 'ana'), null);
+});
+
+test('a requested team I am not in is never mine', () => {
+  assert.equal(R.origine(demande({equipes: [OPS]}), SQUADS, 'ana'), null);
+  assert.equal(R.origine(demande({nommee: DATA, equipes: [OPS, DATA]}), SQUADS, 'ana').phrase, 'Review requested through Squad data');
+});
+
+test('before the squads are known, only the team GitHub names shows, then all of mine', () => {
+  const d = demande({nommee: WEB, equipes: [WEB, OPS, PLATFORM]});
+  for (const gens of [null, {equipes: [], personnes: []}]) assert.equal(R.origine(d, gens, 'ana').equipe, 'via Web');
+  assert.equal(R.origine(d, SQUADS, 'ana').equipe, 'via Platform +1');
+});

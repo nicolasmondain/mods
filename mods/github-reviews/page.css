@@ -3,7 +3,7 @@
 :root{--actif:var(--color-surface);--plus-fond:var(--color-success-soft);--plus-encre:var(--color-success-ink);--moins-fond:var(--color-error-soft);--moins-encre:var(--color-error-ink);--focus:rgb(0 0 0/43%);--ombre:0 8px 24px rgb(0 0 0/6%)}
 :root[data-color-mode=dark]{--actif:var(--color-surface-strong);--plus-fond:oklch(76% .15 155/.1);--plus-encre:oklch(87.04% .149 154.62);--moins-fond:oklch(70% .16 22/.11);--moins-encre:oklch(80.53% .1109 19.78);--focus:rgb(255 255 255/70%);--ombre:0 8px 24px rgb(0 0 0/30%)}
 html,body{height:100%;margin:0}
-body{display:grid;grid-template-columns:320px minmax(0,1fr);background:var(--color-canvas);color:var(--color-body);font:400 13px/1.5 var(--font-sans)}
+body{--liste:320px;display:grid;grid-template-columns:var(--liste) minmax(0,1fr);background:var(--color-canvas);color:var(--color-body);font:400 13px/1.5 var(--font-sans)}
 h1,h2,h3,h4,p{margin:0}
 a{color:var(--color-info-ink);text-decoration:none}
 a:hover{text-decoration:underline}
@@ -38,7 +38,7 @@ button.werk-tab:focus-visible,.puces button:focus-visible,.pr:focus-visible,.act
 .gens [role=option]{display:flex;align-items:center;gap:8px;min-height:30px;padding:4px 8px;border-radius:var(--radius-xs);color:var(--color-ink);font-size:12.5px;cursor:pointer;scroll-margin-top:28px}
 .gens [aria-selected=true]{background:var(--color-selected,var(--color-surface-strong))}
 .gens b{font-weight:500;flex:none;max-width:65%}
-.gens b,.gens .grow,.puces .werk-badge>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gens b,.gens .grow,.puces .werk-badge>span,.pr .werk-badge>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gens [role=option] .muted{font-size:11.5px}
 .gens [role=status]:not(:empty){padding:8px;display:grid;gap:4px;font-size:11.5px;overflow-wrap:anywhere}
 .gens [role=listbox]:not(:empty)+[role=status]:not(:empty){margin-top:4px;border-top:1px solid var(--color-hairline-soft)}
@@ -61,6 +61,7 @@ button.werk-tab:focus-visible,.puces button:focus-visible,.pr:focus-visible,.act
 .pr[aria-current=true]{background:var(--color-selected,var(--color-surface-strong))}
 .pr b{display:block;font-weight:500;color:var(--color-ink);overflow-wrap:anywhere}
 .pr small{display:flex;gap:6px;align-items:center;flex-wrap:wrap;color:var(--color-muted);font-size:12px;line-height:16px;margin-top:4px}
+.pr .werk-badge{position:relative;max-width:100%;line-height:1.4}
 .pr :is(.plus,.moins){font-family:var(--font-mono)}
 
 #detail{--marge:24px;--onglets:33px;--fiche:44px;height:100vh;overflow:auto;min-width:0}
@@ -71,14 +72,19 @@ button.werk-tab:focus-visible,.puces button:focus-visible,.pr:focus-visible,.act
 .entete{display:grid;gap:8px;padding:14px var(--marge) 12px}
 .entete h2{font-size:13.5px;line-height:1.375;font-weight:600;color:var(--color-ink);overflow-wrap:anywhere}
 .entete h2:focus{outline:0}
-.entete .note{padding:8px 12px;border-radius:4px;font-size:12px}
+.entete>.note{padding:8px 12px;border-radius:4px;font-size:12px}
 .etat{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--radius-pill);background:var(--color-surface);color:var(--color-muted);font-size:11px;font-weight:500;line-height:16px}
 .etat.ouverte{background:var(--plus-fond);color:var(--plus-encre)}
 .etat.mergee{color:var(--color-ink)}
 .etat.fermee{color:var(--color-error-ink)}
 .action{display:inline-flex;align-items:center;gap:4px;min-height:24px;padding:4px 8px;border:0;border-radius:4px;background:var(--color-surface);color:var(--color-muted-soft);font-size:11px;font-weight:500;line-height:16px;cursor:pointer}
 .action:hover{background:var(--color-floor-hover);color:var(--color-ink);text-decoration:none}
+/* Werk's main button, in the shape of the .action beside it. Its wrapper takes no box of its own, so nothing on .revue can lift the button above the .action beside it. */
+.entete .revue{display:contents}
+button.principale{height:24px;padding:4px 8px;border:0;border-radius:4px;font-size:11px}
+button.principale:focus-visible{outline:2px solid var(--focus);outline-offset:2px;box-shadow:none}
 .ref{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;font-size:11px;color:var(--color-muted-soft)}
+#origine{overflow-wrap:anywhere}
 .ref code{font-size:11px;overflow-wrap:anywhere}
 .bande{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;max-width:560px;margin-top:4px}
 .bande>div{min-width:0;padding:6px 8px;border-radius:4px;background:var(--color-surface)}
@@ -86,7 +92,7 @@ button.werk-tab:focus-visible,.puces button:focus-visible,.pr:focus-visible,.act
 .bande b,.bande b span{display:flex;align-items:center;gap:4px}
 .bande b{margin-top:2px;font-size:12px;font-weight:500;line-height:18px;color:var(--color-ink);white-space:nowrap}
 .onglets>[role=tablist]{display:flex;gap:14px}
-.onglets{position:sticky;top:0;z-index:6;display:flex;align-items:flex-end;justify-content:space-between;height:var(--onglets);padding:0 var(--marge);background:var(--color-canvas);border-bottom:1px solid var(--color-hairline-soft)}
+.onglets{position:sticky;top:0;z-index:6;display:flex;align-items:flex-end;height:var(--onglets);padding:0 var(--marge);background:var(--color-canvas);border-bottom:1px solid var(--color-hairline-soft)}
 .onglet{position:relative;display:flex;align-items:center;gap:4px;padding:2px 0 8px;border:0;background:none;color:var(--color-muted-soft);font-size:12px;font-weight:500;line-height:16px;cursor:pointer}
 .onglet:hover,.onglet[aria-selected=true]{color:var(--color-ink)}
 .onglet[aria-selected=true]::after{content:'';position:absolute;inset:auto 0 0;height:2px;border-radius:2px;background:var(--color-ink)}
@@ -259,9 +265,9 @@ button.werk-btn.rond.arme,button.werk-btn.rond.arme:hover:not(:disabled){width:a
 .boutons{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
 .indice{margin-right:auto;padding:0 4px;font-size:12px;color:var(--color-muted-soft)}
 
-.revue{padding-bottom:4px}
 .nombre{padding:0 6px;border-radius:var(--radius-pill);background:color-mix(in srgb,currentColor 20%,transparent);font-size:11px;line-height:16px}
-.fenetre{position:absolute;top:calc(100% - 1px);right:var(--marge);width:min(440px,100% - 2*var(--marge));max-height:calc(100vh - 48px);overflow:auto;border:1px solid var(--color-hairline);border-radius:16px;outline:0;background:var(--color-surface-card);box-shadow:var(--ombre)}
+/* It stays under the first row, or under the tabs once the page has scrolled: it opens from anywhere without moving the page. */
+.fenetre{position:fixed;z-index:7;top:42px;right:var(--marge);width:min(440px,100vw - var(--liste) - 2*var(--marge));max-height:calc(100vh - 54px);overflow:auto;border:1px solid var(--color-hairline);border-radius:16px;outline:0;background:var(--color-surface-card);box-shadow:var(--ombre)}
 .fenetre>header{display:flex;align-items:center;justify-content:space-between;padding:12px 12px 10px;font-size:12px;line-height:16px;color:var(--color-muted-soft)}
 .fenetre h2{font-size:13px;line-height:18px;font-weight:500;color:var(--color-ink)}
 .fenetre h2 span{font-size:12px;font-weight:400;color:var(--color-muted)}
@@ -319,7 +325,7 @@ button.werk-btn.rond.arme,button.werk-btn.rond.arme:hover:not(:disabled){width:a
 #annonce.vu{opacity:1}
 #annonce.erreur{background:var(--color-surface);color:var(--color-error-ink);border:1px solid currentColor}
 @media (max-width:1000px){.gh{grid-template-columns:minmax(0,1fr)}.cote{order:-1;grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media (max-width:760px){body{grid-template-columns:220px minmax(0,1fr)}#detail{--marge:12px}.filtres{grid-template-columns:1fr}}
+@media (max-width:760px){body{--liste:220px}#detail{--marge:12px}.filtres{grid-template-columns:1fr}}
 /* The smallest window of Werk, with its sidebar open, leaves 486px to the page. The header of a file takes two lines. */
-@media (max-width:600px){body{grid-template-columns:180px minmax(0,1fr)}#detail{--fiche:66px}.large,.carres{display:none}div.werk-tabs{flex-wrap:wrap;height:auto}button.werk-tab{height:24px}.cote{grid-template-columns:minmax(0,1fr)}.fiche>header>div{flex-wrap:wrap;align-content:center;row-gap:0;height:auto;min-height:var(--fiche)}.fiche .chemin{flex:1 0 calc(100% - 32px)}span.werk-badge{height:auto;min-height:20px;line-height:1.3}}
+@media (max-width:600px){body{--liste:180px}#detail{--fiche:66px}.entete>.row:first-child{gap:4px}.large,.carres{display:none}div.werk-tabs{flex-wrap:wrap;height:auto}button.werk-tab{height:24px}.cote{grid-template-columns:minmax(0,1fr)}.fiche>header>div{flex-wrap:wrap;align-content:center;row-gap:0;height:auto;min-height:var(--fiche)}.fiche .chemin{flex:1 0 calc(100% - 32px)}span.werk-badge{height:auto;min-height:20px;line-height:1.3}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

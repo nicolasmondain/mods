@@ -19,6 +19,8 @@ Open **GitHub: reviews (given)** in the left rail and pick a PR.
 - **Draft to send**: a review is ready for you to check and send. It is a pending review on GitHub, or one that Adorno prepared on this computer since your last review.
 - **To review**: your review is requested and nothing is prepared yet.
 
+A PR that requests your review also says how: its row shows **Direct** when it is by name and **via Platform** when it is through your team Platform (**+1** for a second team of yours, **via a team** if GitHub does not say which), and its header spells it out: **Review requested from you directly**, **through Platform**, or both.
+
 To take a PR out of the list, open it and press **Remove from list**. To find it again, choose **Removed** in the status dropdown, open it and press **Put back in list**. **Removed** shows only the removed PRs that would otherwise still be in the list.
 
 To see only some authors, type in **Squad or person**. It suggests the teams and members of your GitHub organizations, and the other authors in the list. A squad keeps the PRs written by its members. You can choose several, and your choices are still there next time.
@@ -31,7 +33,7 @@ Each PR has three tabs:
 
 **Ask an agent**, at the top of the PR, opens a thread whose agent already knows why the PR exists, how it works and its risks, from the analyses that exist. It can also read the full description, all the findings and your draft comments, and it gets the diff with `gh`. Each PR keeps its thread: the button becomes **Continue the thread**. The thread opens in the workspace that has a clone of the repo, or in the last one you used.
 
-**Review changes**, on the right of the tabs, opens the window that sends the review: the decision (comment, approve or request changes), the comments that go out, the final text, and what still prevents the send. **Post to GitHub** sends it right away, and so does `⌘↵` (`Ctrl ↵` outside macOS).
+**Review changes**, at the top right of the PR, opens the window that sends the review: the decision (comment, approve or request changes), the comments that go out, the final text, and what still prevents the send. **Post to GitHub** sends it right away, and so does `⌘↵` (`Ctrl ↵` outside macOS).
 
 ## Review rules
 
@@ -47,6 +49,7 @@ Pending comments stay visible to you alone until you send the review. **Editing 
 
 - It works with github.com only.
 - The list reads up to 60 requested PRs and 60 reviewed PRs.
+- It reads up to 50 review requests per PR. Past that, only the team GitHub names for you is sure to show.
 - A PR you just reviewed stays out of the list for a minute, even if your review is requested again.
 - A removed PR stays out of the list until you put it back, even if your review is requested again. It still counts in the 60 PRs read.
 - Removing a PR changes nothing on GitHub: your review request and your pending review stay there.

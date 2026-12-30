@@ -65,7 +65,7 @@ function demarrer(store = new Map()) {
 }
 
 /** `demande`: the review GitHub still expects from me, null once it is sent. */
-const pr = (number, mine = [], demande = {requestedReviewer: {login: 'me'}}) => ({
+const pr = (number, mine = [], demande = {requestedReviewer: {__typename: 'User', login: 'me'}}) => ({
   number, title: `PR ${number}`, url: `https://github.com/acme/app/pull/${number}`, updatedAt: `2026-01-0${number}T00:00:00Z`, additions: 1, deletions: 0,
   changedFiles: 1, headRefOid: 'abc', repository: {nameWithOwner: 'acme/app'}, author: {login: 'ana'}, mine: {nodes: mine}, viewerLatestReviewRequest: demande,
 });
@@ -114,6 +114,7 @@ for (const decision of ['COMMENT', 'REQUEST_CHANGES', 'APPROVE'])
     const {envoyee, erreur} = await envoyer(app, decision);
     assert.ok(envoyee, erreur);
     assert.deepEqual(await numeros(app.rpc.liste({cache: true})), [3]);
+    assert.equal((await app.rpc.liste({cache: true})).moi, 'me');
   });
 
 test('a review that waits on GitHub is sent, not written a second time', async () => {
@@ -749,4 +750,108 @@ test('without an analysis, the thread starts from the description and stays with
   assert.ok(ok, erreur);
   const contexte = app.contexte('fil-1');
   assert.ok(contexte.includes('No summary yet. Description: Why it matters.') && contexte.length <= 4000);
+});
+
+const parEquipe = (slug, name) => ({requestedReviewer: {__typename: 'Team', name, slug, organization: {login: 'acme'}}});
+const parNom = login => ({requestedReviewer: {__typename: 'User', login}});
+const DATA = {cle: 'acme/squad-data', nom: 'Squad data'};
+/** A PR with the request GitHub names for me, and every request it has. */
+const demandee = (number, pourMoi, toutes, mine) => ({...pr(number, mine, pourMoi), reviewRequests: {nodes: toutes}});
+// Both questions must ask who each request is for, and the request search reads 50 requests of each PR.
+const QUI = ['viewerLatestReviewRequest{requestedReviewer{__typename', 'reviewRequests(first:50)', '... on User{login}', '... on Team{name slug organization{login}}'];
+const listeDe = (...nodes) => ({si: ['search(', ...QUI], data: {req: {nodes}, mine: {nodes: []}}});
+const detailDe = p => ({si: ['pullRequest(number:$num)', ...QUI], data: {repository: {pullRequest: {...p, id: 'PR_X', state: 'OPEN'}}}});
+
+test('the list and the PR say who my review is requested from, in one question each', async () => {
+  const data = parEquipe('squad-data', 'Squad data');
+  const p = demandee(2, data, [data, parEquipe('ops', 'Ops'), parNom('me'), parNom('bo')]);
+  const attendu = {direct: true, nommee: DATA, cachee: false, equipes: [DATA, {cle: 'acme/ops', nom: 'Ops'}]};
+  const posees = () => questions('graphql') - questions('viewer{login}'); // my login is asked once, by the first test that runs
+  const {rpc} = demarrer();
+  github(listeDe(p));
+  const liste = await rpc.liste({});
+  assert.ok(liste.ok, liste.erreur);
+  assert.deepEqual([liste.prs[0].demande, liste.moi, posees()], [attendu, 'me', 1]);
+  const cache = await rpc.liste({cache: true});
+  assert.deepEqual([cache.prs[0].demande, cache.moi], [attendu, 'me']);
+  github(detailDe(p));
+  const detail = await rpc.pr({repo: 'acme/app', number: 2});
+  assert.ok(detail.ok, detail.erreur);
+  assert.deepEqual([detail.pr.demande, detail.moi, posees()], [attendu, 'me', 1]);
+});
+
+test('a request by name to someone else is not direct', async () => {
+  const data = parEquipe('squad-data', 'Squad data');
+  github(listeDe(demandee(2, data, [data, parNom('bo')]), demandee(3, parNom('me'), [parNom('me')])));
+  const {prs} = await demarrer().rpc.liste({});
+  assert.deepEqual(prs.map(p => [p.number, p.demande.direct]), [[3, true], [2, false]]);
+});
+
+test('the search of the PRs I already reviewed does not read the requests of each PR', async () => {
+  github(listeDe(demandee(2, parNom('me'), [parNom('me')])));
+  await demarrer().rpc.liste({});
+  const question = readFileSync(join(home, 'gh.log'), 'utf8').split('\n').find(l => l.includes('search('));
+  const demande = question.slice(question.indexOf('req:search('), question.indexOf('mine:search('));
+  const revues = question.slice(question.indexOf('mine:search('));
+  assert.ok(demande.includes('reviewRequests(first:50)') && revues && !revues.includes('reviewRequests'), question);
+});
+
+test('a PR found by both searches keeps the requests of the request search', async () => {
+  const equipe = parEquipe('squad-data', 'Squad data');
+  const p = demandee(2, equipe, [equipe, parEquipe('ops', 'Ops')]);
+  const {reviewRequests, ...sansLesDemandes} = p; // what the search of the PRs I already reviewed answers
+  github({si: ['search(', ...QUI], data: {req: {nodes: [p]}, mine: {nodes: [sansLesDemandes]}}});
+  const {prs} = await demarrer().rpc.liste({});
+  assert.deepEqual(prs[0].demande.equipes, [DATA, {cle: 'acme/ops', nom: 'Ops'}]);
+});
+
+test('past the requests that are read, the one GitHub names for me still counts', async () => {
+  const autres = [parEquipe('ops', 'Ops')];
+  github(listeDe(demandee(2, parEquipe('squad-data', 'Squad data'), autres), demandee(3, parNom('me'), autres)));
+  const {prs} = await demarrer().rpc.liste({});
+  assert.deepEqual(prs.map(p => [p.number, p.demande.direct, p.demande.nommee]), [[3, true, null], [2, false, DATA]]);
+});
+
+test('a hidden team, and a reviewer that is neither a person nor a team, are skipped', async () => {
+  const cachee = {requestedReviewer: null};
+  const autres = ['Bot', 'Mannequin', 'EnterpriseTeam'].map(__typename => ({requestedReviewer: {__typename}}));
+  const p = demandee(2, cachee, [cachee, null, ...autres]);
+  const refus = {errors: [{message: 'Resource not accessible.'}]};
+  github({...listeDe(p, demandee(3, autres[2], autres)), ...refus}, {...detailDe(p), ...refus});
+  const {rpc} = demarrer();
+  const vide = {direct: false, nommee: null, equipes: []};
+  const {ok, erreur, prs} = await rpc.liste({});
+  assert.ok(ok, erreur);
+  assert.deepEqual(prs.map(x => x.demande), [{...vide, cachee: false}, {...vide, cachee: true}]);
+  assert.deepEqual((await rpc.pr({repo: 'acme/app', number: 2})).pr.demande, {...vide, cachee: true});
+});
+
+test('a pending review without a request for me has no origin', async () => {
+  const p = demandee(5, null, [parEquipe('ops', 'Ops')], [{id: 'R_5', state: 'PENDING', submittedAt: null, body: '', comments: {totalCount: 1, nodes: []}}]);
+  github(listeDe(p), detailDe(p));
+  const {rpc} = demarrer();
+  const {prs} = await rpc.liste({});
+  assert.deepEqual([prs.length, prs[0].demande], [1, undefined]);
+  const detail = await rpc.pr({repo: 'acme/app', number: 5});
+  assert.ok(detail.ok, detail.erreur);
+  assert.equal(detail.pr.demande, undefined);
+});
+
+test('a request that changed on GitHub is read again with the list and with the PR', async () => {
+  const {rpc} = demarrer();
+  const lire = async pourMoi => {
+    const p = demandee(2, pourMoi, [pourMoi]);
+    github(listeDe(p), detailDe(p));
+    const demandes = [(await rpc.liste({})).prs[0].demande, (await rpc.pr({repo: 'acme/app', number: 2})).pr.demande];
+    return demandes.map(d => [d.direct, d.nommee]);
+  };
+  assert.deepEqual(await lire(parNom('me')), [[true, null], [true, null]]);
+  assert.deepEqual(await lire(parEquipe('squad-data', 'Squad data')), [[false, DATA], [false, DATA]]);
+});
+
+test('a list saved before the requests were read still opens', async () => {
+  const prs = [{repo: 'acme/app', number: 2, title: 'PR 2', status: 'demandee'}];
+  const {ok, erreur, prs: lues} = await demarrer(new Map([['liste', {prs}]])).rpc.liste({cache: true});
+  assert.ok(ok, erreur);
+  assert.deepEqual(lues, prs.map(p => ({...p, sortie: false})));
 });
