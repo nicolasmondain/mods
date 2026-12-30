@@ -80,7 +80,7 @@ function tell(...problems) {
 
 function draw({at, error, warning, reading, projects, groups}) {
   $('state').ariaLive = asked ? 'polite' : 'off';
-  $('state').textContent = reading ? 'Checking Notion…' : at ? `${error ? 'Last good check' : 'Checked'} ${when(at)}` : error ? 'No good check yet' : 'Not checked yet';
+  $('state').textContent = reading ? 'Checking Notion…' : at ? `${error ? 'Last good check' : 'Checked'} ${when(at)}` : 'No good check yet';
   if (!reading) asked = false;
   tell(refused, error && `The last check failed. ${error}`, warning);
 

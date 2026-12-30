@@ -1,5 +1,5 @@
 /* Room for #problem, which stays above the list. */
-html { scroll-padding-top: 88px; }
+html { scroll-padding-top: 140px; }
 body { padding: 24px max(24px, 50% - 400px) 48px; background: var(--color-canvas); color: var(--color-body); font-size: 13px; line-height: 18px; }
 h1, h2, p, ul { margin: 0; }
 ul { padding: 0; list-style: none; }
