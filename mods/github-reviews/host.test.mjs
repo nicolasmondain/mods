@@ -602,6 +602,22 @@ test('two PRs keep their own thread and context, and a repo with no clone here g
   }
 });
 
+test('the analysis of the mod tells the agent why, how and what to review closely', async () => {
+  const produit = {resume: 'Search is faster.', changements: ['It was slow.'], impact: 'Everyone who searches.'};
+  const technique = {resume: 'It reads an index.', etapes: [], attention: ['The index can be stale.']};
+  const analyseDe = headSha => ({produit, technique, headSha, at: Date.now(), coupe: false});
+  github({si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(94), body: 'The description.', state: 'OPEN'}}}});
+  const app = demarrer(new Map([['analyse:acme/app#94', analyseDe('abc')]]));
+  assert.ok((await app.rpc.discuter({repo: 'acme/app', number: 94})).ok);
+  const contexte = app.contexte('fil-1');
+  for (const mot of ['Product: Search is faster. Impact: Everyone who searches.', 'How: It reads an index.', 'Review closely: The index can be stale.']) assert.ok(contexte.includes(mot), mot);
+  for (const mot of ['older commit', 'No summary yet', 'The description.']) assert.ok(!contexte.includes(mot), mot);
+  assert.deepEqual((await lireTout(app)).claude, {upToDate: true, partialDiff: false, product: produit, technical: technique});
+  app.store.set('analyse:acme/app#94', analyseDe('old'));
+  assert.ok(app.contexte('fil-1').includes('Everyone who searches. (analysis of an older commit)'));
+  assert.equal((await lireTout(app)).claude.upToDate, false);
+});
+
 test('without an analysis, the thread starts from the description and stays within the limit', async () => {
   github({si: ['pullRequest(number:$num)', 'body baseRefName'], data: {repository: {pullRequest: {...pr(99), body: 'Why it matters. '.repeat(500), baseRefName: 'main', headRefName: 'x', state: 'OPEN'}}}});
   const app = demarrer();
