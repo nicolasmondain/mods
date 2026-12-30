@@ -452,6 +452,12 @@ const prDuFil = (threadId: string): Ref | null => {
   return key ? ref({repo, number}) : null;
 };
 
+/** Keeps what the summary says of the PR, each time it is read. The page reads it without its description: the last one stays. */
+function noterFil(r: Ref, pr: any) {
+  const body = String(pr.body ?? ctx.storage.get(`fil:${r.key}`)?.body ?? '').slice(0, 2_000);
+  ctx.storage.set(`fil:${r.key}`, {at: Date.now(), title: pr.title, body, base: pr.baseRefName, branche: pr.headRefName, head: pr.headRefOid});
+}
+
 /** The workspace that holds the code of the PR, by the `origin` of its folders. */
 async function espaceDe(r: Ref): Promise<string | undefined> {
   for (const w of ctx.workspace.workspaces())
@@ -499,6 +505,7 @@ function contexteFil(r: Ref): string {
 /** All that is known of the PR, for the agent of its thread: the part that starts at `offset`. */
 async function contexteComplet(r: Ref, offset: number): Promise<string> {
   const pr = await fresh(r);
+  noterFil(r, pr);
   const {comments, brouillons, final, decision, edits} = review(r, pr);
   const {adorno, claude} = analyse(r, pr.headRefOid);
   const commentaire = (c: any) => ({path: c.path, line: c.line, body: edits[c.id] ?? c.body});
@@ -584,7 +591,9 @@ export default {
       const r = ref(p);
       const pr = await fetchPr(r);
       const {mine, ...rest} = pr;
-      return {pr: {...rest, repo: r.repo, mienne: pr.author?.login === (await me())}, review: review(r, pr), analyse: analyse(r, pr.headRefOid), fil: !!filDe(r.key), vus: ctx.storage.get(`vus:${r.key}`)?.fichiers ?? {}};
+      const fil = !!filDe(r.key);
+      if (fil) noterFil(r, pr);
+      return {pr: {...rest, repo: r.repo, mienne: pr.author?.login === (await me())}, review: review(r, pr), analyse: analyse(r, pr.headRefOid), fil, vus: ctx.storage.get(`vus:${r.key}`)?.fichiers ?? {}};
     });
     // A file marked as viewed, with the version of its content (`sha`), or no longer (`sha` null). Never sent to GitHub.
     handle('vu', p => {
@@ -619,7 +628,7 @@ export default {
       const r = ref(p);
       const preparer = async () => {
         const pr = await fresh(r);
-        ctx.storage.set(`fil:${r.key}`, {at: Date.now(), title: pr.title, body: String(pr.body ?? '').slice(0, 2_000), base: pr.baseRefName, branche: pr.headRefName, head: pr.headRefOid});
+        noterFil(r, pr);
         const fil = filDe(r.key) ?? (await ctx.threads.create({title: `#${r.number} ${pr.title}`.slice(0, 120), groupKey: r.key, workspaceId: await espaceDe(r)}));
         return fil.id;
       };

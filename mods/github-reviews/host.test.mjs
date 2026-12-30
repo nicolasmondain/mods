@@ -571,6 +571,21 @@ test('the longest summary keeps the start of the description and closes its data
   assert.match(contexte.match(/^Risk .*/m)[0], /^Risk \(blocking\): Data loss/); // the last one found, and the first to know
 });
 
+for (const [lecture, lire] of [['the page', app => app.rpc.pr({repo: 'acme/app', number: 91})], ['its agent', app => app.outils.pr_context.run({}, {threadId: 'fil-1'})]])
+  test(`the summary follows the new commits of a PR once ${lecture} has read it`, async () => {
+    const lue = {...pr(91), body: 'Why it matters.', baseRefName: 'main', headRefName: 'x', state: 'OPEN'};
+    const reponse = plus => ({si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...lue, ...plus}}}});
+    analyse(91);
+    github(reponse({headRefOid: 'before'}));
+    const app = demarrer();
+    assert.ok((await app.rpc.discuter({repo: 'acme/app', number: 91})).ok);
+    assert.ok(app.contexte('fil-1').includes('head before'));
+    github(reponse({title: 'New title', body: lecture === 'the page' ? undefined : lue.body})); // the page does not ask for the text
+    await lire(app);
+    const contexte = app.contexte('fil-1');
+    for (const mot of ['Title: New title', 'head abc', 'Why it matters.']) assert.ok(contexte.includes(mot), mot);
+  });
+
 test('without an analysis, the thread starts from the description and stays within the limit', async () => {
   github({si: ['pullRequest(number:$num)', 'body baseRefName'], data: {repository: {pullRequest: {...pr(99), body: 'Why it matters. '.repeat(500), baseRefName: 'main', headRefName: 'x', state: 'OPEN'}}}});
   const app = demarrer();
