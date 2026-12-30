@@ -35,9 +35,7 @@ const OPEN = `query($owner:String!,$name:String!,$cursor:String){repository(owne
 
 /** The Notion pages a PR links to. In the link of a page opened over a database, the path is the database and `p` the page. */
 function pagesOf(text: string): string[] {
-  // In code, GitHub colours the parts of a link and writes the signs around it as entities.
-  const plain = text.replace(/<\/?span[^<>]*>/g, '').replace(/&(?:lt|gt|quot|#39);/g, ' ');
-  const ids = (plain.match(/https:\/\/(?:[\w-]+\.)*notion\.(?:so|com|site)\/[^\s)\]<>"'`|]+/gi) ?? []).map(link => {
+  const ids = (text.match(/https:\/\/(?:[\w-]+\.)*notion\.(?:so|com|site)\/[^\s)\]<>"'`|]+/gi) ?? []).map(link => {
     // Anyone can write a PR: a broken address must not stop the others.
     const url = URL.parse(link.replaceAll('&amp;', '&'));
     const idIn = (part?: string | null) => /([0-9a-f]{32})[\W_]*$/i.exec((part ?? '').replaceAll('-', ''))?.[1]?.toLowerCase();
@@ -45,6 +43,9 @@ function pagesOf(text: string): string[] {
   });
   return [...new Set(ids)].filter(id => id !== undefined);
 }
+
+/** What GitHub shows, ready to be searched: in code, it colours the parts of a link and writes the signs around it as entities. */
+const plain = (html: string) => html.replace(/<\/?span[^<>]*>/g, '').replace(/&(?:lt|gt|quot|#39);/g, ' ');
 
 export function watchMerges(ctx: any, readPage: (id: string) => Promise<Page>) {
   const children = new Set<ReturnType<typeof spawn>>();
@@ -105,7 +106,7 @@ export function watchMerges(ctx: any, readPage: (id: string) => Promise<Page>) {
       for (const {number, body, mergedAt: date} of found) {
         const mergedAt = Date.parse(date);
         if (mergedAt < dates.since) continue;
-        const pages = pagesOf(body ?? '');
+        const pages = pagesOf(plain(body ?? ''));
         if (pages.length > MAX_PAGES) continue;
         for (const page of pages) items[`${repo}#${number}:${page}`] ??= {repo, number, page, mergedAt, tries: 0};
       }
