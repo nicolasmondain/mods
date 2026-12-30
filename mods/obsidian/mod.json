@@ -1,0 +1,19 @@
+{
+  "id": "obsidian",
+  "name": "Obsidian",
+  "description": "Shows an Obsidian vault: its files, its notes, and how they are joined, as a 3D brain, a graph or a diagram where the latest writes show live. Never writes in it.",
+  "icon": "gem",
+  "host": "host.ts",
+  "permissions": [
+    "ui.slots"
+  ],
+  "settings": [
+    {
+      "key": "vault",
+      "type": "string",
+      "label": "Vault folder",
+      "description": "Full path of the folder that holds your notes. Leave it empty to use the vault open in Obsidian.",
+      "placeholder": "/Users/you/Documents/vault"
+    }
+  ]
+}
