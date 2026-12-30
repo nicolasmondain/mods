@@ -1060,3 +1060,15 @@ test('a hidden link of a merged PR is not one, and a hidden link of an open PR s
   await checkAt(t, werk, 5);
   assert.deepEqual(sentPages(werk), [idOf(2)]);
 });
+
+test('a link shown in code is found, whatever GitHub puts around or inside it', async t => {
+  const werk = await startMerging(t);
+  const html = [
+    `<code>&lt;${link(1)}&gt;</code>`,
+    `<pre>open https://www.notion.so/${idOf(99)}<span class="pl-k">?</span>v=${idOf(98)}<span class="pl-k">&amp;</span>p=${idOf(2)}</pre>`,
+    `<code>&quot;https://www.notion.so/${idOf(3)}&quot;</code>`,
+  ];
+  github({merged: html.map((h, i) => pr(i + 1, '', {html: h}))});
+  await checkAt(t, werk, 5);
+  assert.deepEqual(sentPages(werk), [1, 2, 3].map(idOf));
+});
