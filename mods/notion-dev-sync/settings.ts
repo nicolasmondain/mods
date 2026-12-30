@@ -47,14 +47,14 @@ export function readSettings(file: string): Settings {
 
   needTexts(s, '', ['defaultProject']);
   // Notion takes an ID without its dashes, but writes them in its answers.
-  need(/^user:\/\/(?!.*[0-9a-f]{32})\S+$/.test(s.me), 'me', 'an address that starts with user://, with its dashes');
+  need(/^user:\/\/(?!.*[0-9a-f]{32})\S+$/.test(s.me), 'me', 'an address that starts with user://, with its dashes and no space');
   const databases = Object.entries<any>(s.databases ?? {});
   need(databases.length > 0, 'databases', 'a group of at least one database');
 
   for (const [key, db] of databases) {
     const path = `databases.${key}.`;
     needTexts(db, path, ['label', 'title', 'person', 'status']);
-    need(/^collection:\/\/(?!.*[0-9a-f]{32})\S+$/.test(db.url), `${path}url`, 'an address that starts with collection://, with its dashes');
+    need(/^collection:\/\/(?!.*[0-9a-f]{32})\S+$/.test(db.url), `${path}url`, 'an address that starts with collection://, with its dashes and no space');
     need(databases.find(([, other]) => other?.url === db.url)?.[1] === db, `${path}url`, 'used once: a database has one entry');
     for (const name of ['ready', 'closed']) need(isList(db[name]), path + name, 'a list of statuses');
     if (db.ignore) {

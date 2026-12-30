@@ -55,7 +55,8 @@ function decideGone(k: Known): Decision {
 
 function readPage(text: string, db: Database, me: string): {reason: Gone; status?: string} {
   let p: any;
-  try { p = JSON.parse(text.split('<properties>', 2)[1]?.split('</properties>', 1)[0] ?? ''); } catch { return {reason: 'unknown'}; }
+  try { p = JSON.parse(text.split('<properties>', 2)[1]?.split('</properties>', 1)[0] ?? ''); } catch { /* not the page of a task */ }
+  if (!p) return {reason: 'unknown'};
   const status = String(p[db.status] ?? '');
   if (db.closed.includes(status)) return {reason: 'closed', status};
   // Outside its database the properties have other names: they don't say who has the task.

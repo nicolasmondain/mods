@@ -25,7 +25,7 @@ const save = settings => (settings ? writeFileSync(FILE, typeof settings === 'st
 
 const SHOP = 'id-of-shop';
 const PROJECTS = [{id: SHOP, name: 'shop'}, ...['website', 'docs', 'billing', 'mobile'].map(name => ({id: name, name}))];
-const idOf = n => String(n).padStart(32, '0');
+const idOf = n => String(n).padStart(32, '0a');
 const dashed = n => idOf(n).replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
 const feature = (n, Stage = 'To do', kinds = []) => ({url: `https://www.notion.so/${idOf(n)}`, Summary: `Task ${n}`, Stage, Kind: JSON.stringify(kinds)});
 const request = n => ({url: `https://www.notion.so/${idOf(n)}`, Topic: `Request ${n}`, State: 'Approved'});
@@ -47,7 +47,7 @@ async function start({threads = [], stored = new Map(), settings = SETTINGS, ...
           werk.read.push(id);
           await werk.waitForPage;
           const {ok = true, database = 'collection://features', ...page} = werk.pages[id] ?? {Stage: 'Done'};
-          if (!ok) return {ok, text: '', ...page};
+          if (!ok || page.text) return {ok, text: '', ...page};
           const parent = database && `<parent-data-source url="${database}"/>\n`;
           return {ok, text: JSON.stringify({text: `${parent}<properties>\n${JSON.stringify(page)}\n</properties>`})};
         }
@@ -183,9 +183,12 @@ test('a page that Notion no longer finds is gone once it is missing twice', asyn
 test('a page that cannot be read is tried again, and is not an absence', async () => {
   const werk = await start();
   werk.features = [feature(2)];
-  werk.pages[idOf(1)] = {ok: false, error: 'timed out'};
-  await recheck(werk);
-  assert.deepEqual(details(view(werk).groups.check), ['Feature · Could not be read, will try again']);
+  for (const answer of [{ok: false, error: 'timed out'}, {text: 'Another layout'}, {text: '<properties>null</properties>'}]) {
+    werk.pages[idOf(1)] = answer;
+    await recheck(werk);
+    assert.equal(view(werk).error, null);
+    assert.deepEqual(details(view(werk).groups.check), ['Feature · Could not be read, will try again']);
+  }
   werk.pages[idOf(1)] = {Stage: 'To do', Owner: ['user://me']};
   await recheck(werk);
   assert.deepEqual(details(view(werk).groups.check), ['Feature · Page missing from the database, to be confirmed']);
@@ -235,12 +238,12 @@ test('a list longer than one answer of Notion is read to its end', async () => {
 test('a started task is found however the other app writes its page', async () => {
   const settings = {...SETTINGS, startedElsewhere: {name: 'Other app', file: '~/links.txt'}};
   for (const link of [
-    `[Task 1](https://www.notion.so/Task-1-${idOf(1)})`,
     `<https://www.notion.so/${idOf(1)}|Task 1>`,
+    `https%3A%2F%2Fwww.notion.so%2F${idOf(1)}`,
     `https://www.notion.so/${idOf(9)}?v=${idOf(8)}&p=${idOf(1)}&pm=s`,
     `https://www.notion.so/${idOf(1)}?p=${idOf(9)}&pm=s`,
-    `https://www.notion.so/${idOf(1)},https://www.notion.so/${idOf(9)}`,
-    `{"page": "${dashed(1)}"}`,
+    `{"page": "${dashed(1).toUpperCase()}"}`,
+    `202612301530-${dashed(1)}.json`,
     `tasks/${idOf(1)}-draft.md`,
   ]) {
     writeFileSync(join(home, 'links.txt'), link);
@@ -335,6 +338,7 @@ test('a task with a card is in no list, has the project of its card and opens it
   assert.deepEqual(chosen(werk), {'Task 2': 'shop'});
   assert.deepEqual(buttons(werk), {[SHOP]: '1 Notion task'});
   assert.equal(choose(werk, 1, 'billing').ok, false);
+  assert.deepEqual(choose(werk, 2, 'docs'), {ok: true});
   assert.deepEqual(await werk.methods.open({id: idOf(1)}), {ok: true});
   assert.deepEqual(werk.opened, ['card']);
 
@@ -418,6 +422,10 @@ test('each database is read with its own names, from the settings', async () => 
     ['collection://requests', ['Topic', 'State'], ['Builder', 'State']],
   ]);
   assert.deepEqual(werk.queries.map(q => q.filter.filters[1].value.map(v => v.value)), [['Done', 'Dropped'], ['Built']]);
+  assert.deepEqual(werk.queries[0], {mode: 'rows', data_source_url: 'collection://features', limit: 100, filter_properties: ['Summary', 'Stage', 'Kind'], filter: {type: 'group', operator: 'and', filters: [
+    {type: 'property', property: 'Owner', propertyType: 'person', operator: 'person_contains', value: {type: 'relative', value: 'me'}},
+    {type: 'property', property: 'Stage', propertyType: 'select', operator: 'enum_is_not', value: [{type: 'exact', value: 'Done'}, {type: 'exact', value: 'Dropped'}]},
+  ]}});
   assert.deepEqual(details(view(werk).groups.start), ['Feature · To do', 'Feature · To do', 'Request · Approved']);
 
   werk.requests = [];
@@ -450,11 +458,14 @@ test('a mistake in the settings is named, and the list stays as it was', async (
     [{...SETTINGS, me: 'me@example.com'}, /"me" must be an address that starts with user:/],
     [{...SETTINGS, me: `user://${idOf(1)}`}, /"me" must be .* with its dashes/],
     [{...SETTINGS, databases: {feature: {...db, url: `collection://${idOf(1)}`}}}, /"databases\.feature\.url" must be .* with its dashes/],
-    [{...SETTINGS, databases: {}}, /"databases" must be/],
+    [{...SETTINGS, databases: undefined}, /"databases" must be/],
     [{...SETTINGS, databases: {feature: {...db, url: 'https://www.notion.so/features'}}}, /"databases\.feature\.url" must be an address that starts with collection:/],
     [{...SETTINGS, databases: {feature: {...db, ready: []}}}, /"databases\.feature\.ready" must be/],
     [{...SETTINGS, databases: {feature: db, again: db}}, /"databases\.again\.url" must be used once/],
     [{...SETTINGS, databases: {feature: {...db, ignore: {property: 'Kind'}}}}, /"databases\.feature\.ignore\.values" must be/],
+    [{...SETTINGS, databases: {feature: {...db, ignore: {property: ' ', values: ['Time off']}}}}, /"databases\.feature\.ignore\.property" must be a text/],
+    [{...SETTINGS, defaultProject: ' '}, /"defaultProject" must be a text/],
+    ...['label', 'title', 'person', 'status', 'closed'].map(name => [{...SETTINGS, databases: {feature: {...db, [name]: ' '}}}, new RegExp(`"databases.feature.${name}" must be a`)]),
     [{...SETTINGS, startedElsewhere: {name: 'Other app'}}, /"startedElsewhere\.file" must be/],
   ]) {
     save(settings);
