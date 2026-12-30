@@ -75,7 +75,15 @@ function parts({start, board, ...others}, projects) {
 
 function tell(...problems) {
   const text = problems.filter(Boolean).join('\n');
-  if ($('problem').textContent !== text) $('problem').textContent = text;
+  if ($('problem').textContent === text) return;
+  const focused = $('problem').contains(document.activeElement) && document.activeElement.href;
+  // The split keeps each address, at the odd places.
+  $('problem').replaceChildren(...text.split(/(https:\/\/\S+)/).map((part, i) => (i % 2 ? el('a', {href: part}, part) : part)));
+  const again = focused && [...$('problem').querySelectorAll('a')].find(a => a.href === focused);
+  if (!again) return;
+  // The box scrolls to the link, the page does not move.
+  again.focus({preventScroll: true});
+  $('problem').scrollTop = again.offsetTop - 40;
 }
 
 function draw({at, error, warning, reading, projects, groups}) {

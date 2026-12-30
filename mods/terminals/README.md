@@ -24,7 +24,7 @@ Copy its folder into `~/.n8n-werk/themes`, then pick it in **Settings → Editor
 - It needs the packaged n8n Werk app, because it uses the `node-pty` copy inside it. An app update could break that.
 - Quitting n8n Werk or reloading the mod ends the running shells.
 - Terminals opened in the main area are not listed here.
-- Tested on macOS with n8n Werk 0.1.106. Windows and Linux are untested.
+- Tested on macOS with n8n Werk 0.1.115. Windows and Linux are untested.
 
 ## Permissions
 
@@ -35,4 +35,4 @@ The shells run as you, with the same access as any other terminal.
 
 ## Third-party files
 
-`vendor/` holds xterm.js 6.0.0 and its fit, web-links and unicode11 addons ([MIT](vendor/LICENSE-xterm.txt)), and the Inter font ([OFL 1.1](vendor/LICENSE-inter.txt)).
+`vendor/` holds xterm.js 6.0.0 and its fit, web-links and unicode11 addons ([MIT](vendor/LICENSE-xterm.txt)). The page takes its font, like its colours, from n8n Werk.

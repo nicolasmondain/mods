@@ -25,7 +25,7 @@ function h(tag, props, ...kids) {
   return el;
 }
 const lien = (url, ...kids) => (/^https:\/\//.test(url ?? '') ? h('a', {href: url}, ...kids) : h('span', null, ...kids));
-/** An icon: from the kit Werk gives to mods, else from vendor/lucide.js. */
+/** An icon: from the kit Werk gives to mods, else from vendor/lucide.js for the five it lacks. */
 function icone(name, size = 14, cls = '') {
   const el = h('span', {class: `ic ${cls}`, 'aria-hidden': 'true'});
   el.innerHTML = Object.hasOwn(LUCIDE, name) ? `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${LUCIDE[name]}</svg>` : mod.icon(name, {size});
@@ -430,6 +430,24 @@ async function ouvrir(p) {
   }
 }
 
+/** Opens the thread of this PR, made on the first click. Its agent already knows the PR and its analyses. */
+async function discuter() {
+  if (S.discute) return;
+  const key = S.cle;
+  const ou = cible(); // another PR can open while the drafts are saved
+  S.discute = true;
+  dessiner(true);
+  try {
+    await sauver();
+    await rpc('discuter', ou);
+    if (S.cle === key && S.d) S.d.fil = true;
+  } catch (e) {
+    dire(e.message, true);
+  }
+  S.discute = false;
+  if (S.d) dessiner(true);
+}
+
 const ETAT = {DRAFT: ['git-pull-request-draft', 'Draft', ''], OPEN: ['git-pull-request', 'Open', 'ouverte'], MERGED: ['git-merge', 'Merged', 'mergee'], CLOSED: ['git-pull-request-closed', 'Closed', 'fermee']};
 const AVIS = {APPROVED: ['Approved', 'plus'], CHANGES_REQUESTED: ['Changes', 'moins'], REVIEW_REQUIRED: ['Pending', 'doux']};
 const checksDe = pr => pr.tip.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? [];
@@ -484,6 +502,7 @@ function dessiner(garde = false) {
   redessiner(box,
     h('div', {class: 'entete'},
       h('div', {class: 'row'}, h('span', {class: `etat ${ton}`}, icone(glyph, 11), etat), h('span', {class: 'grow'}),
+        h('button', {type: 'button', class: 'action', title: 'Talk about this PR with an agent that already knows it', 'data-cle': 'discuter', 'aria-disabled': String(!!S.discute), onclick: discuter}, icone('message-square', 11), S.discute ? 'Opening…' : S.d.fil ? 'Continue the thread' : 'Ask an agent'),
         pr.state === 'OPEN' && h('div', {class: 'revue', onkeydown: touchesRevue, onfocusout: quitterRevue}, revue()),
         h('a', {class: 'action', href: pr.url, 'data-cle': 'github'}, 'GitHub', icone('external-link', 11)),
         h('button', {type: 'button', class: 'action', title: 'Reload', 'aria-label': 'Reload', 'data-cle': 'recharger', disabled: S.occupe, onclick: () => ouvrir(cible())}, icone('refresh-cw', 12))),

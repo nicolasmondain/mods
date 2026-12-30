@@ -1,10 +1,12 @@
 // Notion Dev: your Notion tasks, each with a Werk project. Only reads Notion, and starts nothing yet.
+// When the PR of a task is merged, it tells a bot, which writes the new status.
 import {readFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {dirname, join} from 'node:path';
 
+import {type Page, watchMerges} from './merges.ts';
 import {type Database, readSettings, type Settings} from './settings.ts';
-import {buttonsFor, type Choice, defaultIn, groupTasks, noGroups, type Project} from './tasks.ts';
+import {buttonsFor, type Choice, defaultIn, groupTasks, noGroups, type Project, titleOf} from './tasks.ts';
 
 /** `kind` is the name of its database in the settings. */
 type Ticket = {id: string; kind: string; title: string; status: string; url: string; ignored?: string};
@@ -17,12 +19,8 @@ const EVERY_MS = 5 * 60_000;
 // n8n Werk's own limits for a list and for its lines.
 const MAX_LISTED = 50;
 const MAX_LABEL = 120;
-// Cleaning a much longer title would freeze n8n Werk for seconds.
-const MAX_TITLE = 2_000;
 
 const pageId = (url: string) => /([0-9a-f]{32})(?:[?#]|$)/i.exec(url.replace(/-/g, ''))?.[1]?.toLowerCase() ?? null;
-
-const cleanTitle = (t: string) => t.replace(/\\([^\w\s])|\\(_)/g, '$1$2').replace(/<\/?code>/g, '').replace(/\[([^\]]+)\]\(https?:[^)]*\)/g, '$1');
 
 /** The values of a property. Notion gives a list as JSON text, and a single value as it is. */
 function valuesOf(value: unknown): string[] {
@@ -101,19 +99,25 @@ export default {
           const id = pageId(String(row.url ?? ''));
           if (!id) throw new Error('Notion row without a page ID');
           const ignored = ignore && valuesOf(row[ignore.property]).find(v => ignore.values.includes(v));
-          out.push({id, kind, url: row.url, status: row[status] ?? '', ignored, title: cleanTitle(String(row[title] ?? '').slice(0, MAX_TITLE)).trim() || 'Untitled'});
+          out.push({id, kind, url: row.url, status: row[status] ?? '', ignored, title: titleOf(row[title])});
         }
         cursor = page.has_more ? page.next_cursor : undefined;
       } while (cursor);
       return out;
     }
 
-    async function inspect({id, kind}: Known, {databases, me}: Settings): Promise<{reason: Gone; status?: string}> {
+    async function fetchPage(id: string): Promise<Page> {
       const r = await ctx.mcp.call('notion', 'notion-fetch', {id}, {timeoutMs: 15_000}).catch((e: any) => ({ok: false, text: '', error: String(e?.message ?? e)}));
-      if (!r.ok) return {reason: /object_not_found/.test((r.error ?? '') + r.text) ? 'not-found' : 'unknown'};
+      if (!r.ok) return {text: '', problem: /object_not_found/.test((r.error ?? '') + r.text) ? 'not-found' : 'unreadable'};
       let text = r.structuredContent?.text ?? r.text;
       try { text = JSON.parse(text).text ?? text; } catch { /* already text */ }
-      return readPage(text, databases[kind], me);
+      return {text};
+    }
+    const merges = watchMerges(ctx, fetchPage);
+
+    async function inspect({id, kind}: Known, {databases, me}: Settings): Promise<{reason: Gone; status?: string}> {
+      const {text, problem} = await fetchPage(id);
+      return problem ? {reason: problem === 'not-found' ? problem : 'unknown'} : readPage(text, databases[kind], me);
     }
 
     async function check() {
@@ -150,6 +154,10 @@ export default {
       }
       ctx.storage.set('last', last);
       refresh();
+      // After a failed check too: Notion may be back, and the merges have their own warning.
+      if (!settings || (!settings.mergedPrs && !ctx.storage.get('merges'))) return;
+      await merges.check(settings);
+      if (!stopped) ctx.emit('updated');
     }
     const run = () => (running ??= check().finally(() => { running = null; }));
 
@@ -158,7 +166,7 @@ export default {
     const choices = (): Record<string, Choice> => ctx.storage.get('tasks') ?? {};
     const groups = () => (settings ? groupTasks(last.decisions, choices(), projects(), ctx.workspace.threads(), settings) : noGroups());
     const noDefault = () => settings && !defaultIn(projects(), settings) && `n8n Werk has no project named "${settings.defaultProject}". Correct "defaultProject" in ${ctx.modId}.json.`;
-    const view = () => ({at: (settings && last.at) ?? null, error: last.error ?? null, warning: [last.warning, noDefault()].filter(Boolean).join('\n') || null,
+    const view = () => ({at: (settings && last.at) ?? null, error: last.error ?? null, warning: [last.warning, noDefault(), merges.warning()].filter(Boolean).join('\n') || null,
       reading: running !== null, projects: projects(), groups: groups()});
     // Refusals are returned, not thrown: n8n Werk turns a mod off after three errors in a row.
     const refuse = (error: string) => ({ok: false, error});
@@ -231,12 +239,14 @@ export default {
     ctx.rpc.handle('attach', (p: any) => attach(pageId(String(p?.id)) ?? '', p?.threadId));
     ctx.rpc.handle('open', (p: any) => openCard(p?.id));
     ctx.rpc.handle('list', (p: any) => openList(p?.projectId));
+    ctx.triggers.register({id: 'merged', label: 'A Notion ticket has its last PR merged', description: 'The last open PR of a Notion ticket was merged, and its status must change.'});
     ctx.ui.registerRailPage({id: 'main', title: 'Notion Dev', icon: 'list-checks', htmlFile: 'page.html'});
     ctx.ui.registerWorkspaceMenu({id: 'list', label: 'Notion tasks…', icon: 'list-checks', run: ({workspaceId}: {workspaceId: string}) => openList(workspaceId)});
     const timer = setInterval(() => void run(), EVERY_MS);
     stop = () => {
       stopped = true;
       clearInterval(timer);
+      merges.stop();
     };
     // A check reads the settings before anything else, and the first buttons need them.
     void run();

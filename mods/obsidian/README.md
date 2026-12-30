@@ -16,7 +16,7 @@ Open **Obsidian** in the left rail. The mod shows the vault open in Obsidian. To
 - It lists up to 20,000 notes or folders. A note over 1 MB is listed, but does not open.
 - Hidden folders and symbolic links are left out, and images are not shown.
 - The notes only come in n8n Werk's own window.
-- Tested on macOS with n8n Werk 0.1.114. Windows and Linux are untested.
+- Tested on macOS with n8n Werk 0.1.115. Windows and Linux are untested.
 
 ## Permissions and data
 
