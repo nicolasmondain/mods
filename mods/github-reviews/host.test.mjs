@@ -50,7 +50,7 @@ function demarrer(store = new Map(), mesBots = []) {
   const rpc = {};
   const bus = new EventEmitter();
   const fils = store.fils ??= []; // Werk keeps the threads of a mod
-  const app = {ouverts: [], outils: {}, livraisons: [], enCours: new Set(), refuse: false};
+  const app = {ouverts: [], outils: {}, livraisons: [], enCours: new Set(), refuse: false, evenements: []};
   mod.onStart({
     storage: {get: k => store.get(k), set: (k, v) => void store.set(k, structuredClone(v)), delete: k => void store.delete(k), all: () => Object.fromEntries(store)},
     rpc: {handle: (name, fn) => (rpc[name] = fn)},
@@ -70,7 +70,7 @@ function demarrer(store = new Map(), mesBots = []) {
     onTurnFinished: fn => (app.tourFini = fn),
     extendThreadPrompt: fn => (app.contexte = threadId => fn({threadId})),
     tools: {register: t => (app.outils[t.name] = t)},
-    emit: (name, data) => bus.emit(name, data),
+    emit: (name, data) => (app.evenements.push([name, data]), bus.emit(name, data)), // what the page is told, in order
     log: {info() {}, warn() {}, error() {}},
   });
   return Object.assign(app, {rpc, store, fils, arreter: () => mod.onStop(), attendre: name => once(bus, name)});
@@ -1016,6 +1016,7 @@ test("the wait ends when the bot's turn ends with no new analysis", async () => 
   await app.tourFini(BOT.threadId);
   const lu = await etat(app, 206);
   assert.deepEqual([lu.attente.etat, lu.attente.name, lu.adorno], ['answered', BOT.name, null]);
+  app.arreter();
 });
 
 test('the wait ends after 25 minutes with the bot not finished', async t => {
@@ -1026,8 +1027,11 @@ test('the wait ends after 25 minutes with the bot not finished', async t => {
   assert.ok((await demander(app, 207)).ok);
   t.mock.timers.setTime(now + 24 * 60_000);
   assert.equal((await etat(app, 207)).attente.etat, 'waiting');
-  t.mock.timers.tick(60_000);
+  const avant = app.evenements.length;
+  t.mock.timers.tick(60_000); // the 3 s poll alone ends the wait: the page is told, no RPC is called
+  assert.deepEqual(app.evenements.slice(avant), [['analyse', {key: 'acme/app#207'}]]);
   assert.equal((await etat(app, 207)).attente.etat, 'timeout');
+  app.arreter();
 });
 
 test("a PR whose wait ended on the bot's answer can be asked again", async () => {
@@ -1040,7 +1044,6 @@ test("a PR whose wait ended on the bot's answer can be asked again", async () =>
   assert.ok(r.ok, r.erreur);
   assert.deepEqual(app.livraisons.map(l => l.text), [MESSAGE(211, 'abc'), MESSAGE(211, 'abc')]);
   assert.equal(r.analyse.attente.etat, 'waiting');
-  await app.tourFini(BOT.threadId); // the wait reopened here ends: no PR stays waiting for the tests after
   app.arreter();
 });
 
@@ -1056,7 +1059,6 @@ test('a PR whose wait timed out can be asked again', async t => {
   assert.ok(r.ok, r.erreur);
   assert.equal(app.livraisons.length, 2);
   assert.equal(r.analyse.attente.etat, 'waiting');
-  await app.tourFini(BOT.threadId); // the wait reopened here ends: no PR stays waiting for the tests after
   app.arreter();
 });
 
@@ -1066,16 +1068,18 @@ test('an analysis that lands after the wait timed out ends it, so the page shows
   const now = Date.parse('2026-02-04T10:00:00Z');
   t.mock.timers.enable({apis: ['Date', 'setInterval'], now});
   assert.ok((await demander(app, 213)).ok);
-  t.mock.timers.setTime(now + 25 * 60_000);
-  const minuit = app.attendre('analyse'); // the page is told the wait turned to 'timeout'
+  t.mock.timers.setTime(now + 24 * 60_000);
+  let avant = app.evenements.length;
+  t.mock.timers.tick(60_000); // the 3 s poll alone ends the wait: the page is told it turned to 'timeout'
+  assert.deepEqual(app.evenements.slice(avant), [['analyse', {key: 'acme/app#213'}]]);
   assert.equal((await etat(app, 213)).attente.etat, 'timeout');
-  assert.deepEqual((await minuit)[0], {key: 'acme/app#213'});
   // The pass took longer than the wait: the analysis lands, and the banner must go.
   ecrire('.adorno/runs/review-requested-20260204T103000-1-1/pr-213/analysis.json', {repo: 'acme/app', number: 213, headSha: 'abc', analyzedAt: '2026-02-04T10:30:00Z'});
-  const evenement = app.attendre('analyse');
+  avant = app.evenements.length;
+  t.mock.timers.tick(3000); // the poll alone closes the wait and tells the page: no RPC of the page is called here
+  assert.deepEqual(app.evenements.slice(avant), [['analyse', {key: 'acme/app#213'}]]);
   const lu = await etat(app, 213);
   assert.deepEqual([lu.attente, lu.adorno.at, lu.adorno.aJour], [null, '2026-02-04T10:30:00Z', true]);
-  assert.deepEqual((await evenement)[0], {key: 'acme/app#213'});
   app.arreter();
 });
 
@@ -1104,6 +1108,47 @@ test("an analysis that lands before the bot's turn ends is shown, not 'answered'
   const lu = await etat(app, 215);
   assert.deepEqual([lu.attente, lu.adorno.at, lu.adorno.aJour], [null, '2026-02-06T10:10:00Z', true]);
   app.arreter();
+});
+
+test('a wait asked without a head ends on any newer analysis of the PR', async t => {
+  const app = demarrer(new Map(), [BOT]);
+  await app.rpc.bots({id: 'b1'});
+  t.mock.timers.enable({apis: ['Date', 'setInterval'], now: Date.parse('2026-02-07T10:00:00Z')});
+  assert.ok((await demander(app, 217, '')).ok); // the page had not read the head commit yet
+  ecrire('.adorno/runs/review-requested-20260207T101000-1-1/pr-217/analysis.json', {repo: 'acme/app', number: 217, headSha: 'autre', analyzedAt: '2026-02-07T10:10:00Z'});
+  const avant = app.evenements.length;
+  t.mock.timers.tick(3000); // the poll alone ends the wait
+  assert.deepEqual(app.evenements.slice(avant), [['analyse', {key: 'acme/app#217'}]]);
+  const lu = await etat(app, 217, '');
+  assert.deepEqual([lu.attente, lu.adorno.at, lu.adorno.aJour], [null, '2026-02-07T10:10:00Z', true]);
+  app.arreter();
+});
+
+test("opening a PR closes a wait the bot's turn ended once its analysis landed", async t => {
+  const p = demandee(218, parNom('me'), [parNom('me')]);
+  github(detailDe(p));
+  const app = demarrer(new Map(), [BOT]);
+  await app.rpc.bots({id: 'b1'});
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-02-08T10:00:00Z')});
+  assert.ok((await demander(app, 218)).ok);
+  await app.tourFini(BOT.threadId); // the turn ended with nothing written yet: the wait reads 'answered'
+  ecrire('.adorno/runs/review-requested-20260208T101000-1-1/pr-218/analysis.json', {repo: 'acme/app', number: 218, headSha: 'abc', analyzedAt: '2026-02-08T10:10:00Z'});
+  const {ok, erreur, analyse: lu} = await app.rpc.pr({repo: 'acme/app', number: 218});
+  assert.ok(ok, erreur);
+  assert.deepEqual([lu.attente, lu.adorno.at, lu.adorno.aJour], [null, '2026-02-08T10:10:00Z', true]);
+  app.arreter();
+});
+
+test('a stopped mod forgets the waits it held', async () => {
+  const store = new Map();
+  const app = demarrer(store, [BOT]);
+  await app.rpc.bots({id: 'b1'});
+  assert.ok((await demander(app, 216)).ok);
+  app.arreter(); // n8n Werk closed the mod: the waits live in memory only
+  const relance = demarrer(store, [BOT]);
+  assert.equal((await etat(relance, 216)).attente, null);
+  assert.ok((await demander(relance, 216)).ok); // the PR is not left waiting for a bot that no longer waits
+  relance.arreter();
 });
 
 test('a second analysis written in the same folder is read again', async () => {
