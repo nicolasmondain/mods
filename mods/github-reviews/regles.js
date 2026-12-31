@@ -189,5 +189,34 @@
     };
   }
 
-  root.Regles = {LABELS, lire, visible, etiqueter, concis, ajouterNonBloquants, obstacles, lignes, morceau, suggestions, auteurs, derniers, paires, resultat, resume, duree, origine};
+  /** The pull of the list: 64 px of pull refresh it, the strip stops at 96 px, a move past 8 px is a drag. */
+  const TIRAGE = {seuil: 64, cap: 96, clic: 8};
+
+  /** The height of the strip for a pull of `d` px: the list follows at half speed, from 0 to the cap. */
+  const tirage = d => Math.max(0, Math.min(d / 2, TIRAGE.cap));
+
+  /** The pull after a wheel scrolled `d` px on top of a pull of `tire` px: it adds up, from 0 to the pull that caps the strip. */
+  const molette = (tire, d) => Math.max(0, Math.min(tire + d, TIRAGE.cap * 2));
+
+  /** Releasing the pull refreshes the list once the pull reached the threshold. */
+  const relache = d => d >= TIRAGE.seuil;
+
+  /** A move of more than 8 px, on either axis, is a drag and not a click on the row under it. */
+  const glisse = (dx, dy) => Math.max(Math.abs(dx), Math.abs(dy)) > TIRAGE.clic;
+
+  /** Whether this wheel stream may pull the list: its first event decides, and only at the top going up. null: no stream running. */
+  const roue = (debut, top, deltaY) => debut ?? (top === 0 && deltaY < 0);
+
+  /** The tone of each badge of a row: the origin is info, Analyzed good, Outdated analysis warn, Draft to send warn, To review none, the comment count neutral. */
+  const TONS = {statut: statut => (statut === 'encours' ? 'warn' : ''), origine: 'info', commentaires: '', analyse: ajour => (ajour ? 'good' : 'warn')};
+
+  /** Runs `action` once at a time: a call while it runs gets the same promise, and no second call. `enCours()` is that promise, or null. */
+  const seul = action => {
+    let enCours = null;
+    const lancer = (...args) => (enCours ??= Promise.resolve().then(() => action(...args)).finally(() => (enCours = null)));
+    lancer.enCours = () => enCours;
+    return lancer;
+  };
+
+  root.Regles = {LABELS, lire, visible, etiqueter, concis, ajouterNonBloquants, obstacles, lignes, morceau, suggestions, auteurs, derniers, paires, resultat, resume, duree, origine, tirage, molette, relache, glisse, roue, TONS, seul};
 })(globalThis);

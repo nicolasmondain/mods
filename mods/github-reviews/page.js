@@ -82,11 +82,19 @@ function redessiner(box, ...kids) {
 }
 
 let fade;
-function dire(text, bad) {
-  const el = $('annonce');
-  el.textContent = text;
-  el.className = `vu${bad ? ' erreur' : ''}`;
+/** Puts a text in the live region of the page, said to a screen reader alone: no toast. A toast still on screen goes, its timer with it. */
+function annoncer(text) {
   clearTimeout(fade);
+  const el = $('annonce');
+  el.className = '';
+  el.textContent = text;
+}
+
+/** The same, shown as a toast for a few seconds. */
+function dire(text, bad) {
+  annoncer(text);
+  const el = $('annonce');
+  el.className = `vu${bad ? ' erreur' : ''}`;
   fade = setTimeout(() => (el.className = ''), bad ? 9000 : 3000);
 }
 
@@ -211,10 +219,13 @@ function diff(patch, {fin, cible, fils = [], deux = false} = {}) {
 
 const cle = p => `${p.repo}#${p.number}`;
 
+/** The strip that follows a pull of the list, above its first group. Its height is the pull; it turns only while it shows. */
+const bandeau = h('div', {class: 'tire', 'aria-hidden': 'true'}, icone('loader-circle', 16));
+
 /** How my review was requested. A tooltip is not in the name of the row: a screen reader gets its text apart. */
 const badgesOrigine = o => o && [
-  o.direct && badge(o.direct),
-  o.equipe && badge([h('span', {title: o.infobulle || null}, o.equipe), o.infobulle && h('span', {class: 'lu'}, ` (${o.infobulle})`)]),
+  o.direct && badge(o.direct, R.TONS.origine),
+  o.equipe && badge([h('span', {title: o.infobulle || null}, o.equipe), o.infobulle && h('span', {class: 'lu'}, ` (${o.infobulle})`)], R.TONS.origine),
 ];
 
 function carte(p) {
@@ -222,10 +233,10 @@ function carte(p) {
     h('b', null, p.title),
     h('small', null, `${S.groupe === 'depot' ? '' : `${p.repo.split('/')[1]} `}#${p.number}`, h('span', null, p.author), h('span', null, quand(p.updatedAt))),
     h('small', null,
-      S.groupe === 'depot' && badge(STATUTS[p.status], p.status === 'encours' ? 'warn' : ''),
+      S.groupe === 'depot' && badge(STATUTS[p.status], R.TONS.statut(p.status)),
       badgesOrigine(R.origine(p.demande, S.gens, S.moi)),
-      p.comments > 0 && badge(s(p.comments, 'comment')),
-      p.analysee && badge(p.analyseAJour ? 'Analyzed' : 'Outdated analysis'),
+      p.comments > 0 && badge(s(p.comments, 'comment'), R.TONS.commentaires),
+      p.analysee && badge(p.analyseAJour ? 'Analyzed' : 'Outdated analysis', R.TONS.analyse(p.analyseAJour)),
       h('span', {class: 'plus'}, `+${p.additions}`), h('span', {class: 'moins'}, `−${p.deletions}`)));
 }
 
@@ -256,6 +267,7 @@ function dessinerPrs() {
   const box = document.querySelector('.prs');
   const top = box.scrollTop;
   redessiner(box,
+    bandeau,
     ...(S.erreur ? [h('div', {class: 'note erreur'}, S.erreur)] : []),
     ...[...groups].filter(([, l]) => l.length).map(([name, l]) => groupe(name, l)),
     ...(kept.length ? [] : [h('div', {class: 'werk-empty'}, S.chargement ? 'Loading from GitHub…' : side.length ? 'No matching reviews.' : 'No reviews for now.')]),
@@ -382,32 +394,82 @@ function dessinerListe() {
     garderVue();
     dessinerPrs();
   }}, Object.entries(items).map(([k, n]) => h('option', {value: k, selected: S[key] === k}, n)));
+  const prs = h('div', {class: 'prs'});
   $('liste').replaceChildren(
     h('div', {class: 'outils'},
-      h('div', {class: 'row'}, h('h1', {class: 'grow'}, 'Reviews given'), bouton('Refresh', () => (chargerGens({relire: true}), charger()), {style: 'werk-btn-sm', id: 'actualiser'})),
       h('input', {class: 'werk-input', type: 'search', placeholder: 'Title, repo, author, number', 'aria-label': 'Search for a PR', value: S.cherche, oninput: e => ((S.cherche = e.target.value), dessinerPrs())}),
       h('div', {class: 'filtres'}, choix('filtre', FILTRES, 'Filter by status'), choix('groupe', GROUPES, 'Group by')),
       champGens()),
-    h('div', {class: 'prs'}));
+    prs);
+  tirer(prs);
   dessinerPrs();
 }
 
-/** Only redraws the PRs: text being typed or an open dropdown survives a refresh. */
-async function charger() {
-  const etat = on => {
-    S.chargement = on;
-    $('actualiser').disabled = on;
-    $('actualiser').textContent = on ? 'Loading…' : 'Refresh';
-    dessinerPrs();
-  };
+/** Only redraws the PRs: text being typed or an open dropdown survives a refresh. A read already running is the one that answers. */
+const charger = R.seul(async () => {
   S.erreur = '';
-  etat(true);
+  S.chargement = true;
+  dessinerPrs();
   try {
     ({prs: S.prs, moi: S.moi} = await rpc('liste'));
   } catch (e) {
     S.erreur = e.message;
   }
-  etat(false);
+  S.chargement = false;
+  dessinerPrs();
+});
+
+/** Reads the list from GitHub again, and the squads and people. One refresh at a time: a pull while it runs waits for it. */
+const rafraichir = R.seul(() => Promise.all([chargerGens({relire: true}), charger()]));
+
+/** Pulling the list down from its top refreshes it: a pointer drag, or a trackpad that scrolls past the top. */
+function tirer(box) {
+  const REPOS = 24; // px of strip while the refresh runs
+  let depart = null, tire = 0, antiClic = false, minuteur = 0, roue = null; // tire: px of pull
+  const poser = px => {
+    tire = px;
+    const occupe = !!rafraichir.enCours();
+    bandeau.style.height = `${occupe ? REPOS : R.tirage(px)}px`;
+    bandeau.firstChild.classList.toggle('tourne', occupe || R.relache(px)); // it turns once a release would refresh
+  };
+  const relacher = () => {
+    clearTimeout(minuteur);
+    depart = null;
+    roue = null;
+    if (!R.relache(tire)) return poser(0);
+    void rafraichir().finally(() => poser(0)); // the strip settles to its resting height while the refresh runs
+    poser(tire);
+  };
+  box.addEventListener('pointerdown', e => {
+    antiClic = false;
+    if (e.button !== 0 || box.scrollTop > 0 || rafraichir.enCours()) return;
+    depart = {x: e.clientX, y: e.clientY};
+  });
+  box.addEventListener('pointermove', e => {
+    if (depart === null) return;
+    if (!e.buttons) return relacher(); // the release was lost: the gesture ends here
+    if (!antiClic) {
+      if (!R.glisse(e.clientX - depart.x, e.clientY - depart.y)) return; // not a drag yet: the click still opens the row
+      antiClic = true;
+      box.setPointerCapture(e.pointerId); // the release reaches the box wherever the pointer goes, and the listeners die with it
+    }
+    if (e.clientY > depart.y && box.scrollTop === 0) poser(e.clientY - depart.y); // the list follows the pointer
+  });
+  box.addEventListener('pointerup', () => depart !== null && relacher());
+  box.addEventListener('pointercancel', () => depart !== null && relacher());
+  box.addEventListener('wheel', e => {
+    roue = R.roue(roue, box.scrollTop, e.deltaY); // a stream that started below the top never pulls, whatever its momentum
+    clearTimeout(minuteur);
+    minuteur = setTimeout(relacher, 200); // 200 ms of quiet end the stream, whether it pulled or not
+    if (!roue || rafraichir.enCours()) return;
+    poser(R.molette(tire, -e.deltaY));
+  }, {passive: true});
+  box.addEventListener('click', e => { // a drag on a row is not a click on it
+    if (!antiClic || !e.detail) return; // a keyboard activation (detail 0) is never the end of a drag
+    antiClic = false;
+    e.stopPropagation();
+    e.preventDefault();
+  }, true);
 }
 
 // --- One PR --------------------------------------------------------------------------------------------------------------
@@ -425,17 +487,21 @@ async function ouvrir(p) {
   S.fenetre = false;
   S.edition.clear();
   dessinerPrs();
-  $('detail').replaceChildren(h('div', {class: 'corps'}, h('p', {class: 'muted'}, `Loading ${key}…`)));
+  $('detail').replaceChildren(h('div', {class: 'corps'}, h('div', {class: 'werk-empty', style: 'height:60vh', 'aria-hidden': 'true'}, icone('loader-circle', 24, 'tourne'))));
+  annoncer(`Loading ${key}…`); // the spinner is for the eye: the live region of the page says it, once it is there
   try {
     const r = await rpc('pr', {repo: p.repo, number: p.number});
     if (S.cle !== key) return;
     S.d = r;
     if (!r.review.pending && !r.review.brouillons.length && !r.review.envoyees.length && !r.review.final && S.onglet === 'commentaires') S.onglet = 'pr';
     dessiner();
+    annoncer(''); // the spinner is gone, and its status with it
     $('detail').scrollTop = 0;
     if (document.activeElement === document.body) $('detail').querySelector('h2').focus(); // what had the focus is gone
   } catch (e) {
-    if (S.cle === key) $('detail').replaceChildren(h('div', {class: 'corps'}, h('div', {class: 'note erreur'}, e.message), h('p', {style: 'margin-top:12px'}, bouton('Retry', () => ouvrir(p), {disabled: false}))));
+    if (S.cle !== key) return;
+    $('detail').replaceChildren(h('div', {class: 'corps'}, h('div', {class: 'note erreur'}, e.message), h('p', {style: 'margin-top:12px'}, bouton('Retry', () => ouvrir(p), {disabled: false}))));
+    annoncer('');
   }
 }
 
@@ -534,8 +600,8 @@ function dessiner(garde = false) {
   redessiner(box,
     h('div', {class: 'entete'},
       h('div', {class: 'row'}, h('span', {class: `etat ${ton}`}, icone(glyph, 11), etat), h('span', {class: 'grow'}),
-        h('button', {type: 'button', class: 'action', title: 'Talk about this PR with an agent that already knows it', 'data-cle': 'discuter', 'aria-disabled': String(!!S.discute), onclick: discuter}, icone('message-square', 11), S.discute ? 'Opening…' : S.d.fil ? 'Continue the thread' : 'Ask an agent'),
         pr.state === 'OPEN' && h('div', {class: 'revue', onkeydown: touchesRevue, onfocusout: quitterRevue}, revue()),
+        h('button', {type: 'button', class: 'action', title: 'Talk about this PR with an agent that already knows it', 'data-cle': 'discuter', 'aria-disabled': String(!!S.discute), onclick: discuter}, icone('message-square', 11), S.discute ? 'Opening…' : S.d.fil ? 'Continue the thread' : 'Ask an agent'),
         h('a', {class: 'action', href: pr.url, 'data-cle': 'github'}, 'GitHub', icone('external-link', 11)),
         // The second click of a double click would undo the first.
         h('button', {type: 'button', class: 'action', 'data-cle': 'sortir', onclick: e => e.detail < 2 && sortir(!sortie)}, sortie ? 'Put back in list' : 'Remove from list'),

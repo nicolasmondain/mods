@@ -39,7 +39,7 @@ input.werk-input:focus, textarea.werk-textarea:focus { border-color: var(--werk-
 
 /* Badge: its corners are those of a button, not a pill. */
 span.werk-badge { padding: 0 8px; border-radius: var(--radius-control); font: 500 12px/1 var(--font-sans); white-space: nowrap; }
-span.werk-badge:not(.werk-badge-good, .werk-badge-warn, .werk-badge-bad) { background: color-mix(in srgb, var(--color-ink) 8%, transparent); color: var(--color-body); }
+span.werk-badge:not(.werk-badge-good, .werk-badge-warn, .werk-badge-bad, .werk-badge-info) { background: color-mix(in srgb, var(--color-ink) 8%, transparent); color: var(--color-body); }
 
 /* Tabs: buttons, or labels around radio buttons. */
 .werk-tabs { height: 32px; gap: 0; padding: 3px; border-radius: var(--radius-control); background: var(--color-surface-card); }

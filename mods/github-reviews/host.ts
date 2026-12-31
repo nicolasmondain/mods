@@ -782,7 +782,7 @@ export default {
       return {envoyee: true};
     });
 
-    ctx.ui.registerRailPage({id: 'main', title: 'GitHub: reviews (given)', icon: 'git-pull-request', htmlFile: 'page.html'});
+    ctx.ui.registerRailPage({id: 'main', title: 'GitHub: reviews (given)', icon: 'github.svg', htmlFile: 'page.html'});
   },
   onStop() {
     for (const child of children) child.kill('SIGTERM');
