@@ -8,7 +8,7 @@ const GROUPES = {statut: 'By status', depot: 'By repo'};
 const DECISIONS = {COMMENT: 'Comment', APPROVE: 'Approve', REQUEST_CHANGES: 'Request changes'};
 const ETATS = {APPROVED: ['Approved', 'good'], CHANGES_REQUESTED: ['Changes requested', 'bad'], COMMENTED: ['Commented', ''], DISMISSED: ['Dismissed', ''], PENDING: ['Pending', 'warn']};
 
-const S = {prs: [], moi: '', groupe: 'statut', filtre: 'tout', replies: new Set(), choix: [], gens: {personnes: [], equipes: [], erreurs: [], lecture: true}, bots: null, cherche: '', chargement: false, erreur: '', cle: null, d: null, onglet: 'commentaires', vue: 'conversation', fichiers: null, deux: false, checksPlies: false, fenetre: false, retour: '', edition: new Set(), occupe: false};
+const S = {prs: [], moi: '', groupe: 'statut', filtre: 'tout', replies: new Set(), choix: [], gens: {personnes: [], equipes: [], erreurs: [], lecture: true}, bots: null, cherche: '', chargement: false, erreur: '', cle: null, d: null, onglet: 'commentaires', vue: 'conversation', fichiers: null, deux: false, checksPlies: false, constats: false, fenetre: false, retour: '', edition: new Set(), occupe: false};
 
 // --- Small helpers ---------------------------------------------------------------------------------------------------
 
@@ -407,15 +407,21 @@ function champBot() {
   return box;
 }
 
-/** Picks the bot of the analyses. Nothing else on the page depends on it: only the Analysis tab asks for one. */
+let choixBot = 0; // two quick picks: the answers can come back in any order, the last one counts
+
+/** Picks the bot of the analyses. Only the Analysis tab asks for one: it is read again, since the bot decides its Analyze button. */
 async function choisirBot(id) {
+  const n = ++choixBot;
   try {
-    S.bots = await rpc('bots', {id});
+    const bots = await rpc('bots', {id});
+    if (n !== choixBot) return; // a later pick is the one that counts
+    S.bots = bots;
   } catch (e) {
-    dire(e.message, true);
+    if (n === choixBot) dire(e.message, true);
   }
-  suivreBot();
-  if (S.d && S.onglet === 'analyse') redessiner(document.querySelector('.corps'), vueAnalyse());
+  if (n !== choixBot) return;
+  suivreBot(); // puts the dropdown back on what the mod holds
+  if (S.d) await analyser(false); // the Analysis tab reads the bot the page now has
 }
 
 function dessinerListe() {
@@ -518,6 +524,7 @@ async function ouvrir(p) {
   S.vue = 'conversation';
   S.fenetre = false;
   S.edition.clear();
+  S.constats = false;
   dessinerPrs();
   $('detail').replaceChildren(h('div', {class: 'corps'}, h('div', {class: 'werk-empty', style: 'height:60vh', 'aria-hidden': 'true'}, icone('loader-circle', 24, 'tourne'))));
   annoncer(`Loading ${key}…`); // the spinner is for the eye: the live region of the page says it, once it is there
@@ -859,24 +866,34 @@ function fichiers(pr, outils) {
 
 // --- Analysis tab --------------------------------------------------------------------------------------------------------
 
+/** What the wait says for the state it is in: the bot works, its turn ended without an analysis, or the 25 minutes passed. */
+function motAttente(attente) {
+  const etat = attente?.etat ?? '';
+  const nom = attente?.name ?? '';
+  return {
+    waiting: [`Waiting for ${nom}…`, `Started ${quand(attente?.since)}. The bot works in its own conversation; the analysis appears here when it lands.`],
+    answered: [`${nom} answered without writing an analysis for this PR.`, 'It only analyzes the PRs where your review is requested, not already analyzed or holding a pending review, at most 5 per pass.'],
+    timeout: [`${nom} has not finished.`, 'Its pass can take twenty minutes or more: the analysis appears here when it lands.'],
+  }[etat];
+}
+
 async function analyser(lancer) {
   const key = S.cle;
   try {
     const r = await rpc('analyse', {...cible(), lancer, head: S.d.pr.headRefOid});
     if (S.cle !== key || !S.d) return;
+    const avant = S.d.analyse;
     S.d.analyse = r.analyse;
+    // The live region says what the wait became: the analysis landed, or the wait ended without one.
+    const fin = motAttente(r.analyse.attente);
+    if (r.analyse.adorno && r.analyse.adorno.at !== avant?.adorno?.at) annoncer(`The analysis of ${key} is ready.`);
+    else if (fin && r.analyse.attente.etat !== avant?.attente?.etat) annoncer(fin[0]);
     if (S.onglet === 'analyse') redessiner(document.querySelector('.corps'), vueAnalyse());
     battre();
   } catch (e) {
     dire(e.message, true);
   }
 }
-
-/** How long the bot has been working. */
-const ecoule = since => {
-  const min = Math.max(0, Math.round((Date.now() - (since ?? Date.now())) / 60_000));
-  return min < 1 ? 'Less than a minute' : s(min, 'minute');
-};
 
 let battement = 0; // the time a wait takes, drawn again while the bot works
 /** Draws the Analysis tab again every 30 s while a bot is asked, so its elapsed time stays true. */
@@ -899,16 +916,11 @@ async function ouvrirFilBot() {
 /** The analysis the bot prepared for this PR, and where the ask stands. */
 function vueAnalyse() {
   const {adorno, bot, attente} = S.d.analyse;
-  const etat = attente?.etat ?? '';
-  const attend = etat === 'waiting';
+  const attend = attente?.etat === 'waiting';
   const but = 'The bot runs its review pass in its own conversation and leaves the analysis here.';
   const manque = 'No bot assigned: analyses are off. Pick the bot that prepares them.';
   // Only the three endings say where the ask stands: a new analysis ends the wait without a word.
-  const mot = {
-    waiting: [`Waiting for ${attente?.name}…`, `${ecoule(attente?.since)}. The bot works in its own conversation; the analysis appears here when it lands.`],
-    answered: [`${attente?.name} answered without writing an analysis for this PR.`, 'It only analyzes the PRs where your review is requested, not already analyzed or holding a pending review, at most 5 per pass.'],
-    timeout: [`${attente?.name} has not finished.`, 'Its pass can take twenty minutes or more: the analysis appears here when it lands.'],
-  }[etat];
+  const mot = motAttente(attente);
   // Never disabled: the keyboard would lose its place while the bot works.
   const lance = bot && bouton([icone(attend ? 'loader-circle' : adorno ? 'refresh-cw' : 'sparkles', 14, attend ? 'tourne' : ''), attend ? 'Analyzing…' : adorno ? 'Analyze again' : 'Analyze'], () => attend || analyser(true), {style: adorno ? '' : 'werk-btn-primary', disabled: false, 'aria-disabled': String(attend), 'data-action': 'analyser', 'data-cle': 'analyser'});
   const conversation = bouton("Open the bot's conversation", () => void ouvrirFilBot(), {style: 'werk-btn-ghost', disabled: false, 'data-cle': 'fil-bot'});
@@ -918,7 +930,7 @@ function vueAnalyse() {
     h('div', {class: 'bandeau'}, h('div', {class: 'grow'}, mot && h('p', {class: 'neuf'}, mot[0]), mot && h('p', null, mot[1]), !bot && h('p', null, manque)), mot && conversation, lance),
     h('section', {class: 'partie'}, h('h3', null, "Adorno's analysis"), h('p', {class: 'muted'}, `Done ${quand(adorno.at)}${adorno.aJour ? '' : ', on an older commit'}.`),
       h('p', null, h('b', null, 'Context: '), simple(adorno.context)), h('p', null, h('b', null, 'Goal: '), simple(adorno.goal)),
-      adorno.points.length > 0 && h('details', null, h('summary', {class: 'pli', 'data-cle': 'constats'}, icone('chevron-right', 12), s(adorno.points.length, 'finding kept', 'findings kept')), h('ul', {class: 'constats'}, adorno.points.map(constat)))));
+      adorno.points.length > 0 && h('details', {open: S.constats, ontoggle: e => (S.constats = e.target.open)}, h('summary', {class: 'pli', 'data-cle': 'constats'}, icone('chevron-right', 12), s(adorno.points.length, 'finding kept', 'findings kept')), h('ul', {class: 'constats'}, adorno.points.map(constat)))));
 }
 
 // --- Comments tab ---------------------------------------------------------------------------------------------------
@@ -1222,7 +1234,7 @@ rpc('bots')
     S.bots = b;
     suivreBot();
   })
-  .catch(() => {});
+  .catch(e => dire(e.message, true));
 rpc('liste', {cache: true}).then(({prs, moi, vue}) => {
   S.prs = prs;
   S.moi = moi;

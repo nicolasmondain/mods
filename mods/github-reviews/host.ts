@@ -366,23 +366,33 @@ function arrivee(key: string, a: Attente) {
 /** One more look at a wait: the analysis landed, the bot's turn ended, or the 25 minutes are gone. */
 function eprouver(key: string, tourFini = false) {
   const a = attentes.get(key);
-  if (!a || a.etat !== 'waiting') return;
-  if (arrivee(key, a)) attentes.delete(key); // the page shows the analysis itself now
-  else if (tourFini) a.etat = 'answered';
+  if (!a) return;
+  // Whatever the wait had become: the analysis the bot wrote is what the page shows from now on.
+  if (arrivee(key, a)) {
+    attentes.delete(key);
+    ctx.emit('analyse', {key});
+    return;
+  }
+  if (a.etat !== 'waiting') return;
+  if (tourFini) a.etat = 'answered';
   else if (Date.now() - a.since >= ATTENTE_MS) a.etat = 'timeout';
   else return;
   ctx.emit('analyse', {key});
 }
+
+/** A wait whose analysis can still land: the bot works on it, or its 25 minutes passed and its pass goes on. */
+const espere = (a: Attente) => a.etat !== 'answered';
 
 let sonde: any = 0;
 /** Reads ~/.adorno every 3 s while a bot is asked: its analysis lands in a new run folder. */
 function sonder() {
   clearInterval(sonde);
   sonde = 0;
-  if (![...attentes.values()].some(a => a.etat === 'waiting')) return;
+  if (![...attentes.values()].some(espere)) return;
+  // shortcut: a wait the 25 minutes ended keeps a read of ~/.adorno every 3 s until its analysis lands or n8n Werk restarts, stop it after a longer window once the cost shows
   sonde = setInterval(() => {
     for (const key of [...attentes.keys()]) eprouver(key);
-    if (![...attentes.values()].some(a => a.etat === 'waiting')) (clearInterval(sonde), (sonde = 0));
+    if (![...attentes.values()].some(espere)) (clearInterval(sonde), (sonde = 0));
   }, SONDE_MS);
 }
 
@@ -627,7 +637,7 @@ export default {
     });
     handle('analyse', async p => {
       const r = ref(p);
-      eprouver(r.key); // the 25 minutes can pass while nothing looks
+      eprouver(r.key); // a wait ended by the timeout or the bot's answer closes as soon as its analysis lands, without waiting for the next tick
       if (p?.lancer) {
         const bot = botChoisi();
         if (!bot) throw new Error('Assign a bot to the page first.');
@@ -783,6 +793,7 @@ export default {
   onStop() {
     clearInterval(sonde);
     sonde = 0;
+    attentes.clear(); // the waits live in memory only: a stopped mod forgets them, probe and all
     for (const child of children) child.kill('SIGTERM');
     children.clear();
   },

@@ -70,7 +70,7 @@ function demarrer(store = new Map(), mesBots = []) {
     onTurnFinished: fn => (app.tourFini = fn),
     extendThreadPrompt: fn => (app.contexte = threadId => fn({threadId})),
     tools: {register: t => (app.outils[t.name] = t)},
-    emit: name => bus.emit(name),
+    emit: (name, data) => bus.emit(name, data),
     log: {info() {}, warn() {}, error() {}},
   });
   return Object.assign(app, {rpc, store, fils, arreter: () => mod.onStop(), attendre: name => once(bus, name)});
@@ -990,14 +990,21 @@ test('the wait ends when the bot leaves a newer analysis of the PR, at the commi
   t.mock.timers.enable({apis: ['Date', 'setInterval'], now: Date.parse('2026-02-01T10:00:00Z')});
   assert.ok((await demander(app, 205)).ok);
   assert.equal((await etat(app, 205)).attente.etat, 'waiting');
+  // Written before the ask, at the very commit asked for: it is not what the bot prepared.
+  ecrire('.adorno/runs/review-requested-20260201T095000-1-1/pr-205/analysis.json', {repo: 'acme/app', number: 205, headSha: 'abc', analyzedAt: '2026-02-01T09:50:00Z'});
+  t.mock.timers.tick(3000);
+  assert.equal((await etat(app, 205)).attente.etat, 'waiting');
   // Another commit: the analysis is not the one the message asked for.
   ecrire('.adorno/runs/review-requested-20260201T101000-1-1/pr-205/analysis.json', {repo: 'acme/app', number: 205, headSha: 'autre', analyzedAt: '2026-02-01T10:10:00Z'});
   t.mock.timers.tick(3000);
   assert.equal((await etat(app, 205)).attente.etat, 'waiting');
   ecrire('.adorno/runs/review-requested-20260201T102000-1-1/pr-205/analysis.json', {repo: 'acme/app', number: 205, headSha: 'abc', analyzedAt: '2026-02-01T10:20:00Z'});
+  const evenement = app.attendre('analyse'); // the page is told which PR to redraw, without a reload
   t.mock.timers.tick(3000);
   const lu = await etat(app, 205);
   assert.deepEqual([lu.attente, lu.adorno.at, lu.adorno.aJour], [null, '2026-02-01T10:20:00Z', true]);
+  assert.deepEqual((await evenement)[0], {key: 'acme/app#205'});
+  app.arreter();
 });
 
 test("the wait ends when the bot's turn ends with no new analysis", async () => {
@@ -1021,6 +1028,82 @@ test('the wait ends after 25 minutes with the bot not finished', async t => {
   assert.equal((await etat(app, 207)).attente.etat, 'waiting');
   t.mock.timers.tick(60_000);
   assert.equal((await etat(app, 207)).attente.etat, 'timeout');
+});
+
+test("a PR whose wait ended on the bot's answer can be asked again", async () => {
+  const app = demarrer(new Map(), [BOT]);
+  await app.rpc.bots({id: 'b1'});
+  assert.ok((await demander(app, 211)).ok);
+  await app.tourFini(BOT.threadId);
+  assert.equal((await etat(app, 211)).attente.etat, 'answered');
+  const r = await demander(app, 211);
+  assert.ok(r.ok, r.erreur);
+  assert.deepEqual(app.livraisons.map(l => l.text), [MESSAGE(211, 'abc'), MESSAGE(211, 'abc')]);
+  assert.equal(r.analyse.attente.etat, 'waiting');
+  await app.tourFini(BOT.threadId); // the wait reopened here ends: no PR stays waiting for the tests after
+  app.arreter();
+});
+
+test('a PR whose wait timed out can be asked again', async t => {
+  const app = demarrer(new Map(), [BOT]);
+  await app.rpc.bots({id: 'b1'});
+  const now = Date.parse('2026-02-03T10:00:00Z');
+  t.mock.timers.enable({apis: ['Date', 'setInterval'], now});
+  assert.ok((await demander(app, 212)).ok);
+  t.mock.timers.setTime(now + 25 * 60_000);
+  assert.equal((await etat(app, 212)).attente.etat, 'timeout');
+  const r = await demander(app, 212);
+  assert.ok(r.ok, r.erreur);
+  assert.equal(app.livraisons.length, 2);
+  assert.equal(r.analyse.attente.etat, 'waiting');
+  await app.tourFini(BOT.threadId); // the wait reopened here ends: no PR stays waiting for the tests after
+  app.arreter();
+});
+
+test('an analysis that lands after the wait timed out ends it, so the page shows the analysis', async t => {
+  const app = demarrer(new Map(), [BOT]);
+  await app.rpc.bots({id: 'b1'});
+  const now = Date.parse('2026-02-04T10:00:00Z');
+  t.mock.timers.enable({apis: ['Date', 'setInterval'], now});
+  assert.ok((await demander(app, 213)).ok);
+  t.mock.timers.setTime(now + 25 * 60_000);
+  const minuit = app.attendre('analyse'); // the page is told the wait turned to 'timeout'
+  assert.equal((await etat(app, 213)).attente.etat, 'timeout');
+  assert.deepEqual((await minuit)[0], {key: 'acme/app#213'});
+  // The pass took longer than the wait: the analysis lands, and the banner must go.
+  ecrire('.adorno/runs/review-requested-20260204T103000-1-1/pr-213/analysis.json', {repo: 'acme/app', number: 213, headSha: 'abc', analyzedAt: '2026-02-04T10:30:00Z'});
+  const evenement = app.attendre('analyse');
+  const lu = await etat(app, 213);
+  assert.deepEqual([lu.attente, lu.adorno.at, lu.adorno.aJour], [null, '2026-02-04T10:30:00Z', true]);
+  assert.deepEqual((await evenement)[0], {key: 'acme/app#213'});
+  app.arreter();
+});
+
+test("an analysis that lands after the bot's turn ended still ends the wait", async t => {
+  const app = demarrer(new Map(), [BOT]);
+  await app.rpc.bots({id: 'b1'});
+  t.mock.timers.enable({apis: ['Date', 'setInterval'], now: Date.parse('2026-02-05T10:00:00Z')});
+  assert.ok((await demander(app, 214)).ok);
+  const reponse = app.attendre('analyse'); // the page is told the wait turned to 'answered'
+  await app.tourFini(BOT.threadId);
+  assert.equal((await etat(app, 214)).attente.etat, 'answered');
+  assert.deepEqual((await reponse)[0], {key: 'acme/app#214'});
+  ecrire('.adorno/runs/review-requested-20260205T101000-1-1/pr-214/analysis.json', {repo: 'acme/app', number: 214, headSha: 'abc', analyzedAt: '2026-02-05T10:10:00Z'});
+  const lu = await etat(app, 214);
+  assert.deepEqual([lu.attente, lu.adorno.at, lu.adorno.aJour], [null, '2026-02-05T10:10:00Z', true]);
+  app.arreter();
+});
+
+test("an analysis that lands before the bot's turn ends is shown, not 'answered'", async t => {
+  const app = demarrer(new Map(), [BOT]);
+  await app.rpc.bots({id: 'b1'});
+  t.mock.timers.enable({apis: ['Date', 'setInterval'], now: Date.parse('2026-02-06T10:00:00Z')});
+  assert.ok((await demander(app, 215)).ok);
+  ecrire('.adorno/runs/review-requested-20260206T101000-1-1/pr-215/analysis.json', {repo: 'acme/app', number: 215, headSha: 'abc', analyzedAt: '2026-02-06T10:10:00Z'});
+  await app.tourFini(BOT.threadId); // the turn ends with the analysis already there
+  const lu = await etat(app, 215);
+  assert.deepEqual([lu.attente, lu.adorno.at, lu.adorno.aJour], [null, '2026-02-06T10:10:00Z', true]);
+  app.arreter();
 });
 
 test('a second analysis written in the same folder is read again', async () => {
