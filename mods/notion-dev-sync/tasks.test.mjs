@@ -36,7 +36,14 @@ const features = count => Array.from({length: count}, (_, i) => feature(i + 1));
 /** Starts the mod on a made-up Werk and a made-up Notion, and waits for its first check. */
 async function start({threads = [], stored = new Map(), settings = SETTINGS, ...given} = {}) {
   save(settings);
-  const werk = {features: features(2), requests: [], pages: {}, projects: PROJECTS, threads, stored, methods: {}, pills: new Map(), tools: new Set(), queries: [], read: [], lists: [], opened: [], notices: [], told: [], events: [], ...given};
+  const werk = {features: features(2), requests: [], pages: {}, projects: PROJECTS, threads, stored, methods: {}, pills: new Map(), tools: new Set(), queries: [], read: [], opened: [], notices: [], told: [], events: [], created: [], panels: [], ...given};
+  const threadsApi = werk.noThreadsApi === 'absent' ? undefined : werk.noThreadsApi ? {} : {create: async input => {
+    if (werk.noCreate) throw new Error(werk.noCreate);
+    const id = `made-${werk.created.length + 1}`;
+    werk.created.push({id, ...input});
+    werk.threads.push({id, workspaceId: input.workspaceId, title: input.title});
+    return {id, title: input.title, workspaceId: input.workspaceId, updatedAt: Date.now()};
+  }};
   mod.onStart({
     modId: 'notion-dev-sync',
     folderPath: join(home, 'notion-dev-sync'),
@@ -62,22 +69,19 @@ async function start({threads = [], stored = new Map(), settings = SETTINGS, ...
       },
     },
     workspace: {workspaces: () => werk.projects, threads: () => werk.threads},
+    threads: threadsApi,
     rpc: {handle: (method, fn) => (werk.methods[method] = fn)},
     ui: {
-      registerRailPage() {},
+      registerRailPage: page => (werk.page = page),
+      registerPanel: panel => (werk.panel = panel),
+      openPanel: async id => werk.panels.push(id),
       registerWorkspaceMenu: menu => (werk.menu = menu),
       setStatusPill(id, pill) {
         if (!pill) return werk.pills.delete(id);
         assert.ok(werk.pills.has(id) || werk.pills.size < 3, 'n8n Werk refuses a fourth button');
         return werk.pills.set(id, pill);
       },
-      async pick(list) {
-        assert.ok(list.options.every(o => o.label.trim()), 'n8n Werk refuses an empty line');
-        werk.lists.push(list);
-        return werk.picked ?? null;
-      },
       notify: notice => werk.notices.push(notice),
-      openExternal: async url => werk.opened.push(url),
       openThread: async id => werk.opened.push(id),
     },
     triggers: {register: event => (werk.event = event), emit: (id, event) => (werk.events.push({id, ...event}), werk.storedAtEvent = JSON.stringify(stored.get('merges')))},
@@ -97,6 +101,21 @@ const titles = tasks => tasks.map(t => t.title);
 const details = tasks => tasks.map(t => t.detail);
 const buttons = werk => Object.fromEntries([...werk.pills].map(([id, pill]) => [id, pill.label]));
 const withButton = werk => new Set(werk.pills.keys());
+
+test('the mod is called Notion, wears the Notion logo and its menu says Notion Tasks', async () => {
+  const werk = await start();
+  const manifest = JSON.parse(readFileSync(new URL('./mod.json', import.meta.url), 'utf8'));
+  assert.equal(manifest.name, 'Notion');
+  assert.equal(manifest.icon, 'vendor/notion.svg');
+  assert.deepEqual([werk.page.title, werk.page.icon], ['Notion', 'vendor/notion.svg']);
+  assert.deepEqual([werk.menu.label, werk.menu.icon], ['Notion Tasks', 'vendor/notion.svg']);
+  assert.deepEqual([...werk.pills.values()].map(p => p.icon), ['vendor/notion.svg']);
+  // n8n Werk reads the logo from the mod's folder: an svg of 64 KB at most, in currentColor to follow the theme.
+  const icon = readFileSync(new URL('./vendor/notion.svg', import.meta.url), 'utf8');
+  assert.match(icon, /<svg[\s>]/);
+  assert.match(icon, /currentColor/);
+  assert.ok(Buffer.byteLength(icon) < 64 * 1024);
+});
 
 test('a task goes to the default project until another one is chosen, among all of them', async () => {
   const werk = await start();
@@ -295,41 +314,88 @@ test('the default project has a button of its own, and the others keep theirs un
   assert.deepEqual(withButton(werk), new Set([SHOP, 'billing', 'website']));
 });
 
-test('a button opens as many tasks as it says, and the menu of a project without one opens its list too', async () => {
+test('a button and the menu of a project open its tasks in the panel, and a project without one only says so', async () => {
   const werk = await start({features: features(6)});
   for (const [n, project] of [[3, 'website'], [4, 'website'], [5, 'billing'], [6, 'mobile']]) choose(werk, n, project);
   assert.deepEqual(withButton(werk), new Set([SHOP, 'website', 'billing']));
   for (const {label, workspaceId, rpcMethod, rpcPayload} of werk.pills.values()) {
     await werk.methods[rpcMethod](rpcPayload);
-    const {name} = PROJECTS.find(p => p.id === workspaceId);
-    assert.equal(werk.lists.at(-1).title, `Notion tasks for ${name}`);
-    assert.equal(werk.lists.at(-1).options.length, parseInt(label, 10));
+    assert.equal(werk.panels.at(-1), 'tasks');
+    assert.equal(werk.methods.panel().name, PROJECTS.find(p => p.id === workspaceId).name);
+    assert.equal(werk.methods.panel().tasks.length, parseInt(label, 10));
   }
   await werk.menu.run({workspaceId: 'mobile'});
-  assert.deepEqual(werk.lists.at(-1).options.map(o => o.label), ['Task 6']);
+  assert.equal(werk.panels.at(-1), 'tasks');
+  assert.deepEqual(werk.methods.panel().tasks.map(t => t.title), ['Task 6']);
   await werk.menu.run({workspaceId: 'docs'});
-  assert.equal(werk.lists.length, 4);
+  assert.equal(werk.panels.length, 4);
   assert.deepEqual(werk.notices, [{title: 'No Notion task to start in docs'}]);
 });
 
-test('choosing a task in the list opens its Notion page and nothing else', async () => {
+test('the tasks checked in the panel each get a thread in that project, and leave the list for the board', async () => {
   const werk = await start();
-  await werk.methods.list({projectId: SHOP});
-  assert.deepEqual(werk.opened, []);
-  werk.picked = idOf(2);
-  await werk.methods.list({projectId: SHOP});
-  assert.deepEqual(werk.opened, [feature(2).url]);
-  assert.deepEqual(chosen(werk), {'Task 1': 'shop', 'Task 2': 'shop'});
+  choose(werk, 2, 'website');
+  await werk.menu.run({workspaceId: 'website'});
+  assert.deepEqual(werk.methods.panel().tasks.map(t => t.title), ['Task 2']);
+  assert.deepEqual(await werk.methods.send({ids: [idOf(2)]}), {ok: true, created: 1});
+  assert.deepEqual(werk.created.map(t => [t.title, t.workspaceId, t.groupKey]), [['Task 2', 'website', 'notion-dev-sync']]);
+  assert.equal(werk.created[0].systemPrompt, `Notion task: Task 2\n${feature(2).url}`);
+  assert.deepEqual(view(werk).groups.board.map(t => [t.title, t.threadId]), [['Task 2', 'made-1']]);
+  assert.deepEqual(werk.notices, [{title: '1 thread created in website', detail: 'Send them to the board from their menu.'}]);
+});
+
+test('several tasks are sent at once, and a task that is not in the panel is left alone', async () => {
+  const werk = await start({features: features(3)});
+  await werk.menu.run({workspaceId: SHOP});
+  assert.deepEqual(await werk.methods.send({ids: [idOf(1), idOf(2), idOf(9)]}), {ok: true, created: 2});
+  assert.deepEqual(werk.created.map(t => t.title), ['Task 1', 'Task 2']);
+  assert.deepEqual(view(werk).groups.start.map(t => t.title), ['Task 3']);
+  assert.deepEqual(buttons(werk), {[SHOP]: '1 Notion task'});
+});
+
+test('a send with nothing checked is refused, and a Werk without threads says why', async () => {
+  const werk = await start();
+  await werk.menu.run({workspaceId: SHOP});
+  assert.equal((await werk.methods.send({ids: []})).ok, false);
+  assert.equal((await werk.methods.send({})).ok, false);
+  mod.onStop();
+  for (const noThreadsApi of [true, 'absent']) {
+    const old = await start({noThreadsApi});
+    await old.menu.run({workspaceId: SHOP});
+    const answer = await old.methods.send({ids: [idOf(1)]});
+    assert.equal(answer.ok, false);
+    assert.match(answer.error, /cannot create a thread from a mod/);
+    assert.deepEqual(view(old).groups.start.map(t => t.title), ['Task 1', 'Task 2'], String(noThreadsApi));
+    mod.onStop();
+  }
+});
+
+test('before a project is chosen the panel is empty, and a send is refused', async () => {
+  const werk = await start();
+  assert.deepEqual([werk.methods.panel().name, werk.methods.panel().tasks], ['', []]);
+  const answer = await werk.methods.send({ids: [idOf(1)]});
+  assert.equal(answer.ok, false);
+  assert.match(answer.error, /Open the list from a project menu first/);
+  assert.deepEqual(werk.created, []);
+});
+
+test('a thread that could not be created leaves its task in the list and is named', async () => {
+  const werk = await start({features: features(2)});
+  await werk.menu.run({workspaceId: SHOP});
+  werk.noCreate = 'the project is gone';
+  const answer = await werk.methods.send({ids: [idOf(1), idOf(2)]});
+  assert.equal(answer.ok, false);
+  assert.match(answer.error, /Task 1: the project is gone/);
+  assert.deepEqual(view(werk).groups.start.map(t => t.title), ['Task 1', 'Task 2']);
 });
 
 test('a list stays within the limits of n8n Werk, and says when it is cut', async () => {
   const long = {...feature(1), Summary: '\\_'.repeat(5_000)};
   const werk = await start({features: [long, ...features(52).slice(1)]});
   await werk.methods.list({projectId: SHOP});
-  const [{message, options}] = werk.lists;
-  assert.equal(options.length, 50);
-  assert.match(message, /first 50 of 52/);
-  assert.equal(options[0].label, '_'.repeat(119) + '…');
+  const {tasks, total} = werk.methods.panel();
+  assert.equal(tasks.length, 50);
+  assert.equal(total, 52);
   assert.equal(view(werk).groups.start[0].title.length, 1_000);
 });
 
@@ -365,10 +431,10 @@ test('a task whose card was deleted is to start again, in the project chosen bef
   assert.deepEqual(buttons(werk), {[SHOP]: '1 Notion task', billing: '1 Notion task'});
 });
 
-test('a title made of spaces does not stop the list from opening', async () => {
+test('a title made of spaces does not stop the panel from opening', async () => {
   const werk = await start({features: [{...feature(1), Summary: '  '}, feature(2)]});
   await werk.methods.list({projectId: SHOP});
-  assert.deepEqual(werk.lists[0].options.map(o => o.label), ['Untitled', 'Task 2']);
+  assert.deepEqual(werk.methods.panel().tasks.map(t => t.title), ['Untitled', 'Task 2']);
 });
 
 test('before a first good check, a project says that its tasks are not known yet', async () => {
@@ -515,13 +581,13 @@ test('a task is not to start when it is ignored, or already started in the other
   assert.deepEqual(chosen(werk), {'Task 1': 'shop', 'Task 2': 'shop'});
 });
 
-test('Notion is only read, and no right to write is asked for', async () => {
+test('Notion is only read: the mod asks for no right to write in it', async () => {
   const werk = await start();
   werk.features = features(1);
   await recheck(werk);
   assert.deepEqual([...werk.tools].sort(), ['notion/notion-fetch', 'notion/notion-query-data-sources']);
   const {permissions, mcp} = JSON.parse(readFileSync(new URL('mod.json', import.meta.url), 'utf8'));
-  assert.deepEqual(permissions, ['ui.slots', 'mcp.read', 'workspace.read', 'bots.triggers', 'network']);
+  assert.deepEqual(permissions, ['ui.slots', 'mcp.read', 'workspace.read', 'threads.create', 'bots.triggers', 'network']);
   assert.deepEqual(mcp, {notion: ['notion-query-data-sources', 'notion-fetch']});
 });
 

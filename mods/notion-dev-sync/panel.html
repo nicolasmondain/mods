@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notion Tasks</title>
+<link rel="stylesheet" href="werk.css">
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<header>
+  <h1>Notion Tasks</h1>
+  <p id="state" class="detail" aria-live="off">Loading…</p>
+</header>
+<p id="problem" class="warning" role="alert"></p>
+<label id="all" class="all" hidden>
+  <input id="every" type="checkbox" class="werk-checkbox">
+  <span>Select all</span>
+  <span id="count" class="count"></span>
+</label>
+<ul id="tasks"></ul>
+<p id="hint" class="detail"></p>
+<footer id="foot">
+  <button id="send" type="button" class="werk-btn werk-btn-primary" disabled>Create threads</button>
+  <p class="detail">Each task gets a thread in this project. Send a thread to the board from its menu.</p>
+</footer>
+<script type="module" src="panel.js"></script>
+</body>
+</html>

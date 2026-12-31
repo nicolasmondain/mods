@@ -1,4 +1,4 @@
-// The Notion Dev page: the tasks as the host sorts them, and the project of each one to start.
+// The Notion page: the tasks as the host sorts them, and the project of each one to start.
 const {onEvent, rpc} = window.n8nWerkMod;
 const $ = id => document.getElementById(id);
 const FOLDED = {later: 'Not to start', closed: 'Closed in Notion', gone: 'Removed or reassigned', check: 'Not sure yet'};

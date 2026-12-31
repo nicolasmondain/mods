@@ -1,13 +1,14 @@
 {
   "id": "notion-dev-sync",
-  "name": "Notion Dev",
-  "description": "Every 5 minutes, reads the Notion tasks assigned to you. Choose the Werk project of each one to start, and open a project's list from the top of its board. When a PR is merged, it can ask a bot to update its task.",
-  "icon": "list-checks",
+  "name": "Notion",
+  "description": "Every 5 minutes, reads the Notion tasks assigned to you. Choose the Werk project of each one to start, then turn the ones you pick into threads of that project. When a PR is merged, it can ask a bot to update its task.",
+  "icon": "vendor/notion.svg",
   "host": "host.ts",
   "permissions": [
     "ui.slots",
     "mcp.read",
     "workspace.read",
+    "threads.create",
     "bots.triggers",
     "network"
   ],

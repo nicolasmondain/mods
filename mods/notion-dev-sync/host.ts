@@ -1,4 +1,4 @@
-// Notion Dev: your Notion tasks, each with a Werk project. Only reads Notion, and starts nothing yet.
+// Notion: your Notion tasks, each with a Werk project. Only reads Notion, and starts nothing yet.
 // When the PR of a task is merged, it tells a bot, which writes the new status.
 import {readFileSync} from 'node:fs';
 import {homedir} from 'node:os';
@@ -15,10 +15,11 @@ type Gone = 'closed' | 'reassigned' | 'not-found' | 'left-database' | 'unknown';
 export type Action = 'import' | 'skip' | 'archive' | 'pause' | 'wait';
 export type Decision = {ticket: Ticket; action: Action; why: string};
 
+// The Notion logo, in the mod's own folder: n8n Werk has no Notion icon among its own.
+const ICON = 'vendor/notion.svg';
 const EVERY_MS = 5 * 60_000;
 // n8n Werk's own limits for a list and for its lines.
 const MAX_LISTED = 50;
-const MAX_LABEL = 120;
 
 const pageId = (url: string) => /([0-9a-f]{32})(?:[?#]|$)/i.exec(url.replace(/-/g, ''))?.[1]?.toLowerCase() ?? null;
 
@@ -180,7 +181,7 @@ export default {
       // The old ones go first: a fourth button is refused.
       for (const id of drawn) if (!buttons.has(id)) ctx.ui.setStatusPill(id, null);
       for (const [projectId, {name, count}] of buttons) {
-        ctx.ui.setStatusPill(projectId, {slot: 'windowbar', workspaceId: projectId, icon: 'list-checks',
+        ctx.ui.setStatusPill(projectId, {slot: 'windowbar', workspaceId: projectId, icon: ICON,
           label: `${count} Notion task${count > 1 ? 's' : ''}`, detail: `To start in ${name}`, rpcMethod: 'list', rpcPayload: {projectId}});
       }
       drawn = [...buttons.keys()];
@@ -214,22 +215,53 @@ export default {
       return {ok: true};
     }
 
-    async function openList(projectId: string) {
+    /** The tasks the panel shows: those of the project it was opened for, that are to start. */
+    let panelFor = '';
+    const panelTasks = () => {
+      const project = projects().find(p => p.id === panelFor);
+      return {project, all: project ? groups().start.filter(t => t.projectId === project.id && !t.missing) : []};
+    };
+    const panelView = () => {
+      const {project, all} = panelTasks();
+      return {at: (settings && last.at) ?? null, error: last.error ?? null, name: project?.name ?? '',
+        total: all.length, tasks: all.slice(0, MAX_LISTED).map(({id, title, detail, url}) => ({id, title, detail, url}))};
+    };
+
+    async function openPanel(projectId: string) {
       // A card may have been deleted since the last check: the button gets the count of the list it opens.
       refresh();
       if (!settings || !last.at) return void ctx.ui.notify({title: 'Notion has not been checked yet', detail: last.error});
-      const name = projects().find(p => p.id === projectId)?.name ?? 'this project';
-      const tasks = groups().start.filter(t => t.projectId === projectId && !t.missing);
-      if (!tasks.length) return void ctx.ui.notify({title: `No Notion task to start in ${name}`});
-      const more = tasks.length > MAX_LISTED ? ` These are the first ${MAX_LISTED} of ${tasks.length}: the Notion Dev page has them all.` : '';
-      const picked = await ctx.ui.pick({
-        title: `Notion tasks for ${name}`,
-        message: 'Choosing a task opens its Notion page. Nothing starts from here yet.' + more,
-        options: tasks.slice(0, MAX_LISTED).map(t => ({value: t.id, description: t.detail,
-          label: t.title.length > MAX_LABEL ? t.title.slice(0, MAX_LABEL - 1).trimEnd() + '…' : t.title})),
-      });
-      const task = tasks.find(t => t.id === picked);
-      if (task) await ctx.ui.openExternal(task.url);
+      panelFor = projectId;
+      const {project, all} = panelTasks();
+      if (!all.length) return void ctx.ui.notify({title: `No Notion task to start in ${project?.name ?? 'this project'}`});
+      await ctx.ui.openPanel('tasks');
+      ctx.emit('updated');
+    }
+
+    /** One thread per checked task, in the project of the panel. Sending a thread to the board stays the user's click. */
+    async function send(ids: unknown) {
+      const wanted = new Set(Array.isArray(ids) ? ids.map(String) : []);
+      const {project, all} = panelTasks();
+      if (!project) return refuse('Open the list from a project menu first.');
+      const picked = all.filter(t => wanted.has(t.id));
+      if (!picked.length) return refuse('No task is selected.');
+      if (typeof ctx.threads?.create !== 'function') return refuse('This version of n8n Werk cannot create a thread from a mod.');
+      const failed: string[] = [];
+      let made = 0;
+      for (const t of picked) {
+        try {
+          const thread = await ctx.threads.create({title: t.title, workspaceId: project.id, groupKey: 'notion-dev-sync',
+            systemPrompt: `Notion task: ${t.title}\n${t.url}`});
+          save(t.id, {threadId: thread.id});
+          made += 1;
+        } catch (e: any) {
+          failed.push(`${t.title.slice(0, 60)}: ${String(e?.message ?? e).slice(0, 200)}`);
+        }
+      }
+      if (made) ctx.ui.notify({title: `${made} thread${made > 1 ? 's' : ''} created in ${project.name}`, detail: 'Send them to the board from their menu.'});
+      if (!failed.length) return {ok: true, created: made};
+      const more = failed.length > 3 ? ` and ${failed.length - 3} more` : '';
+      return refuse(`No thread for ${failed.slice(0, 3).join('; ')}${more}`);
     }
 
     ctx.rpc.handle('tasks', view);
@@ -238,10 +270,13 @@ export default {
     ctx.rpc.handle('choose', (p: any) => choose(p?.id, p?.projectId));
     ctx.rpc.handle('attach', (p: any) => attach(pageId(String(p?.id)) ?? '', p?.threadId));
     ctx.rpc.handle('open', (p: any) => openCard(p?.id));
-    ctx.rpc.handle('list', (p: any) => openList(p?.projectId));
+    ctx.rpc.handle('list', (p: any) => openPanel(p?.projectId));
+    ctx.rpc.handle('panel', panelView);
+    ctx.rpc.handle('send', (p: any) => send(p?.ids));
     ctx.triggers.register({id: 'merged', label: 'A Notion ticket has its last PR merged', description: 'The last open PR of a Notion ticket was merged, and its status must change.'});
-    ctx.ui.registerRailPage({id: 'main', title: 'Notion Dev', icon: 'list-checks', htmlFile: 'page.html'});
-    ctx.ui.registerWorkspaceMenu({id: 'list', label: 'Notion tasks…', icon: 'list-checks', run: ({workspaceId}: {workspaceId: string}) => openList(workspaceId)});
+    ctx.ui.registerRailPage({id: 'main', title: 'Notion', icon: ICON, htmlFile: 'page.html'});
+    ctx.ui.registerPanel({id: 'tasks', title: 'Notion Tasks', icon: ICON, htmlFile: 'panel.html'});
+    ctx.ui.registerWorkspaceMenu({id: 'list', label: 'Notion Tasks', icon: ICON, run: ({workspaceId}: {workspaceId: string}) => openPanel(workspaceId)});
     const timer = setInterval(() => void run(), EVERY_MS);
     stop = () => {
       stopped = true;

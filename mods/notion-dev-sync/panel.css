@@ -1,0 +1,25 @@
+/* The Notion Tasks panel of the right sidebar: the tasks of one project, checked. */
+body { padding: 12px 14px 20px; background: var(--color-canvas); color: var(--color-body); font-size: 13px; line-height: 18px; }
+h1, p, ul { margin: 0; }
+ul { padding: 0; list-style: none; }
+h1 { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--color-ink); }
+a { color: var(--color-ink); text-decoration: none; overflow-wrap: anywhere; border-radius: var(--radius-xs); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+a:hover { text-decoration: underline; text-underline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--color-attention-ink); outline-offset: 2px; }
+
+.detail, .count { font-size: 12px; line-height: 16px; color: var(--color-muted); }
+.count { margin-left: auto; font-variant-numeric: tabular-nums; }
+.warning { color: var(--color-error-ink); overflow-wrap: anywhere; white-space: pre-line; }
+#problem:empty { display: none; }
+#problem { margin-top: 8px; max-height: 124px; overflow-y: auto; }
+
+.all { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--color-hairline-soft); cursor: pointer; }
+.all[hidden] { display: none; }
+li { padding: 8px 0; border-bottom: 1px solid var(--color-hairline-soft); }
+.task { display: flex; align-items: start; gap: 8px; cursor: pointer; }
+.task input { margin-top: 2px; }
+.text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+
+footer { margin-top: 12px; }
+footer[hidden] { display: none; }
+footer .detail { margin-top: 6px; }

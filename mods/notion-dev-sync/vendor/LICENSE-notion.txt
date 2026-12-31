@@ -1,0 +1,7 @@
+Notion logo, the "notion" icon of Simple Icons (https://simpleicons.org, https://cdn.simpleicons.org/notion).
+
+The Simple Icons icon files are released under CC0 1.0 Universal (public domain dedication):
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The Notion name and logo are trademarks of Notion Labs, Inc. This mod is not affiliated with
+Notion Labs; it only uses the logo to name the service its page shows.

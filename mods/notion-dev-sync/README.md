@@ -1,8 +1,8 @@
-# Notion Dev
+# Notion
 
-A page in the left rail of n8n Werk for the Notion tasks assigned to you: choose the Werk project of each one, then open a project's tasks from the top of its board.
+A page in the left rail of n8n Werk for the Notion tasks assigned to you: choose the Werk project of each one, then pick the tasks to start from a project's menu, each of which becomes a thread of that project.
 
-It starts nothing yet, and only reads Notion. If you turn it on, a bot of yours also [updates a task when its PR is merged](#when-a-pr-is-merged).
+It only reads Notion, and starts no thread by itself. If you turn it on, a bot of yours also [updates a task when its PR is merged](#when-a-pr-is-merged).
 
 ## Before you start
 
@@ -14,13 +14,15 @@ To install the mod, follow the [steps in the main README](../../README.md#instal
 
 ## Use it
 
-Open **Notion Dev** in the left rail. The tasks are in groups:
+Open **Notion** in the left rail. The tasks are in groups:
 
 - **To start**: the tasks with one of your ready statuses, each with its project. Another project is saved as soon as you choose it.
 - **On a board**: the tasks linked to a card, which you can open from here.
 - **Not to start**, **Closed in Notion**, **Removed or reassigned** and **Not sure yet**: the others, folded, each with its reason.
 
-At the top of a project's board, a button such as **3 Notion tasks** opens the list of its tasks to start. Choosing one opens its Notion page. The same list is in the project's ••• menu, under **Notion tasks…**.
+At the top of a project's board, a button such as **3 Notion tasks** opens the panel **Notion Tasks**: the tasks to start in that project, each with a checkbox and the link of its Notion page. The same panel opens from the project's ••• menu, under **Notion Tasks**.
+
+**Create threads** makes one Werk thread in that project for each task checked, titled as the task, with the link of its Notion page given to it. The task then shows under **On a board**, with its thread. Sending a thread to the board is your click in the thread's own menu: n8n Werk gives a mod no way to do it.
 
 The mod checks Notion every 5 minutes, and when you press **Check now**.
 
@@ -101,8 +103,9 @@ The file is read at each check. When something is wrong in it, the page says wha
 ## Limits
 
 - n8n Werk draws three buttons at most for a mod, and one is kept for the default project. The other projects have the ••• menu.
-- The list of a board shows 50 tasks at most, and says so. The page has them all.
-- Linking a task to a card has no button yet. An agent can do it with the mod's `attach` method, which takes the `id` of the Notion page and the `threadId` of the card.
+- The panel shows 50 tasks at most, and says so. The page has them all.
+- A project with no task to start keeps **Notion Tasks** in its ••• menu, and only says so when you pick it: n8n Werk gives a mod no way to disable a menu entry for one project.
+- A task is linked to a card by **Create threads** only. For another thread, an agent can do it with the mod's `attach` method, which takes the `id` of the Notion page and the `threadId` of the card.
 - If you rename the default project in n8n Werk, change its name in the settings too. Until then, its tasks wait for a project.
 - Use it on one computer. If it runs on two with the same n8n Werk account, a project chosen on one can go back to the default one after a restart.
 - Tested on macOS with n8n Werk 0.1.115. Windows and Linux are untested.
@@ -112,10 +115,11 @@ The file is read at each check. When something is wrong in it, the page says wha
 - `ui.slots`: show the page, the buttons and the menu entry.
 - `mcp.read`: read Notion, with `notion-query-data-sources` and `notion-fetch` only.
 - `workspace.read`: list your projects and their threads.
+- `threads.create`: make one thread in the project of the panel for each task you checked there. The thread is titled as the task, and the link of its Notion page is given to it while the mod is on.
 - `bots.triggers`: tell a bot that a task has its last PR merged. The event has the ID of the page, the address of its database, the name of the status property, and the current and new statuses. It does not have the title.
 - `network`: read your merged PRs and the open ones with `gh`, when `mergedPrs` is set. Nothing is written on GitHub.
 
-The title, status and address of each task, the value that made it ignored, and your choices, are kept in the data of n8n Werk, closed and removed tasks included. With `mergedPrs`, so are the repo, number and date of each merged PR that links to a page, the ID of that page, its status and the tries. If you are signed in to an n8n Werk account, its sync copies them there too. In the file of `startedElsewhere`, the mod only looks for page IDs.
+The title, status and address of each task, the value that made it ignored, and your choices, are kept in the data of n8n Werk, closed and removed tasks included. A thread made by **Create threads** is a thread of n8n Werk, kept and synced as any other. With `mergedPrs`, so are the repo, number and date of each merged PR that links to a page, the ID of that page, its status and the tries. If you are signed in to an n8n Werk account, its sync copies them there too. In the file of `startedElsewhere`, the mod only looks for page IDs.
 
 ## Tests
 
