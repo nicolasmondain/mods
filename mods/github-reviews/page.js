@@ -417,9 +417,9 @@ async function choisirBot(id) {
     if (n !== choixBot) return; // a later pick is the one that counts
     S.bots = bots;
   } catch (e) {
-    if (n === choixBot) dire(e.message, true);
+    if (n !== choixBot) return;
+    dire(e.message, true);
   }
-  if (n !== choixBot) return;
   suivreBot(); // puts the dropdown back on what the mod holds
   if (S.d) await analyser(false); // the Analysis tab reads the bot the page now has
 }

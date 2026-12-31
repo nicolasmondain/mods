@@ -603,6 +603,7 @@ export default {
     });
     handle('pr', async p => {
       const r = ref(p);
+      eprouver(r.key); // the PR is read as its analysis is: a wait whose analysis landed closes here too, not only on the analyse RPC
       const pr = await fetchPr(r);
       const {mine, viewerLatestReviewRequest, reviewRequests, ...rest} = pr;
       const fil = !!filDe(r.key);
