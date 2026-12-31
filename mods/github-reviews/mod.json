@@ -1,8 +1,8 @@
 {
   "id": "github-reviews",
-  "name": "GitHub: reviews (given)",
-  "description": "The reviews you give: the PR, its analysis, your blocking comments and the final text, to check and send.",
+  "name": "GitHub: automatic reviews",
+  "description": "The reviews you give, prepared by your bot: the PR, its analysis, your blocking comments and the final text, to check and send.",
   "icon": "github.svg",
   "host": "host.ts",
-  "permissions": ["ui.slots", "network", "workspace.read", "threads.create", "threads.prompt", "agent.tools"]
+  "permissions": ["ui.slots", "network", "workspace.read", "threads.create", "threads.prompt", "agent.tools", "bots.read", "threads.deliver", "threads.events"]
 }

@@ -8,7 +8,7 @@ const GROUPES = {statut: 'By status', depot: 'By repo'};
 const DECISIONS = {COMMENT: 'Comment', APPROVE: 'Approve', REQUEST_CHANGES: 'Request changes'};
 const ETATS = {APPROVED: ['Approved', 'good'], CHANGES_REQUESTED: ['Changes requested', 'bad'], COMMENTED: ['Commented', ''], DISMISSED: ['Dismissed', ''], PENDING: ['Pending', 'warn']};
 
-const S = {prs: [], moi: '', groupe: 'statut', filtre: 'tout', replies: new Set(), choix: [], gens: {personnes: [], equipes: [], erreurs: [], lecture: true}, cherche: '', chargement: false, erreur: '', cle: null, d: null, onglet: 'commentaires', vue: 'conversation', fichiers: null, deux: false, checksPlies: false, fenetre: false, retour: '', edition: new Set(), occupe: false};
+const S = {prs: [], moi: '', groupe: 'statut', filtre: 'tout', replies: new Set(), choix: [], gens: {personnes: [], equipes: [], erreurs: [], lecture: true}, bots: null, cherche: '', chargement: false, erreur: '', cle: null, d: null, onglet: 'commentaires', vue: 'conversation', fichiers: null, deux: false, checksPlies: false, fenetre: false, retour: '', edition: new Set(), occupe: false};
 
 // --- Small helpers ---------------------------------------------------------------------------------------------------
 
@@ -388,6 +388,36 @@ function champGens() {
   return [h('div', {class: 'choisir'}, input, box, dit), chips];
 }
 
+let suivreBot = () => {};
+
+/** The bot that analyzes the PRs. The mod stores its id alone; the names are read again at each opening. */
+function champBot() {
+  const liste = h('select', {class: 'werk-select', 'aria-label': 'Bot that analyzes the PRs', 'data-choix': 'bot', onchange: e => void choisirBot(e.target.value)}, h('option', {value: ''}, 'No bot'));
+  const note = h('p', {class: 'muted'});
+  const box = h('div', {class: 'bot'}, liste, note);
+  suivreBot = () => {
+    if (!S.bots) return;
+    const {bots, choisi} = S.bots;
+    liste.replaceChildren(h('option', {value: ''}, 'No bot'), ...bots.map(b => h('option', {value: b.id}, b.name)));
+    liste.value = choisi ?? '';
+    note.textContent = bots.length ? 'No bot assigned: analyses are off. Pick the bot that prepares them.' : 'No bot in n8n Werk yet. Create one in Bots, then pick it here.';
+    note.hidden = !!choisi;
+  };
+  suivreBot();
+  return box;
+}
+
+/** Picks the bot of the analyses. Nothing else on the page depends on it: only the Analysis tab asks for one. */
+async function choisirBot(id) {
+  try {
+    S.bots = await rpc('bots', {id});
+  } catch (e) {
+    dire(e.message, true);
+  }
+  suivreBot();
+  if (S.d && S.onglet === 'analyse') redessiner(document.querySelector('.corps'), vueAnalyse());
+}
+
 function dessinerListe() {
   const choix = (key, items, label) => h('select', {class: 'werk-select', 'aria-label': label, 'data-choix': key, onchange: e => {
     S[key] = e.target.value;
@@ -397,7 +427,9 @@ function dessinerListe() {
   const prs = h('div', {class: 'prs'});
   $('liste').replaceChildren(
     h('div', {class: 'outils'},
+      h('h1', {class: 'grow'}, 'Automatic reviews'),
       h('input', {class: 'werk-input', type: 'search', placeholder: 'Title, repo, author, number', 'aria-label': 'Search for a PR', value: S.cherche, oninput: e => ((S.cherche = e.target.value), dessinerPrs())}),
+      champBot(),
       h('div', {class: 'filtres'}, choix('filtre', FILTRES, 'Filter by status'), choix('groupe', GROUPES, 'Group by')),
       champGens()),
     prs);
@@ -613,6 +645,7 @@ function dessiner(garde = false) {
       pr.mergeable === 'CONFLICTING' && h('div', {class: 'note erreur row'}, icone('alert-circle', 14), h('span', {class: 'grow'}, `This branch has conflicts with ${pr.baseRefName}. Resolve them before merging.`))),
     barreOnglets(), corps);
   box.scrollTop = top;
+  battre();
 }
 
 // --- PR tab, like on GitHub -----------------------------------------------------------------------------------------
@@ -833,34 +866,59 @@ async function analyser(lancer) {
     if (S.cle !== key || !S.d) return;
     S.d.analyse = r.analyse;
     if (S.onglet === 'analyse') redessiner(document.querySelector('.corps'), vueAnalyse());
+    battre();
   } catch (e) {
     dire(e.message, true);
   }
 }
 
-/** The analysis, laid out as the steps of Werk's Guide. */
-function vueAnalyse() {
-  const {analyse: a, pr} = S.d;
-  const c = a.claude;
-  const old = c && c.headSha !== pr.headRefOid;
-  const but = 'Claude reads the diff and explains what the code does: the product side, then the technical side.';
-  // Never disabled: the keyboard would lose its place while the analysis runs.
-  const lance = bouton([icone(a.enCours ? 'loader-circle' : c ? 'refresh-cw' : 'sparkles', 14, a.enCours ? 'tourne' : ''), a.enCours ? 'Analyzing…' : c ? 'Analyze again' : 'Analyze the code'], () => a.enCours || analyser(true), {style: c && !old ? '' : 'werk-btn-primary', disabled: false, 'aria-disabled': String(!!a.enCours), 'data-action': 'analyser', 'data-cle': 'analyser'});
-  const erreur = a.erreur && h('p', {class: 'moins', role: 'alert'}, a.erreur);
-  if (!c && !a.adorno) return h('div', {class: 'vide'}, icone('sparkles', 20), h('b', null, a.enCours ? 'Claude is reading the diff' : 'No analysis for this PR yet'), h('p', null, but), erreur, lance);
+/** How long the bot has been working. */
+const ecoule = since => {
+  const min = Math.max(0, Math.round((Date.now() - (since ?? Date.now())) / 60_000));
+  return min < 1 ? 'Less than a minute' : s(min, 'minute');
+};
 
-  const liste = items => h('ul', null, items.map(i => h('li', null, simple(i))));
-  const partie = (title, ...kids) => h('section', {class: 'partie'}, h('h3', null, title), kids);
-  const etape = (e, i) => h('li', null, h('span', {'aria-hidden': 'true'}, String(i + 1)), h('div', null, h('h4', null, simple(e.titre)), h('p', null, simple(e.detail)), h('div', {class: 'row'}, e.fichiers.map(f => repere(f)))));
+let battement = 0; // the time a wait takes, drawn again while the bot works
+/** Draws the Analysis tab again every 30 s while a bot is asked, so its elapsed time stays true. */
+function battre() {
+  clearInterval(battement);
+  battement = S.d && S.onglet === 'analyse' && S.d.analyse.attente?.etat === 'waiting'
+    ? setInterval(() => S.d && S.onglet === 'analyse' && redessiner(document.querySelector('.corps'), vueAnalyse()), 30_000)
+    : 0;
+}
+
+/** Opens the conversation of the bot, where its pass runs. */
+async function ouvrirFilBot() {
+  try {
+    await rpc('filBot', {});
+  } catch (e) {
+    dire(e.message, true);
+  }
+}
+
+/** The analysis the bot prepared for this PR, and where the ask stands. */
+function vueAnalyse() {
+  const {adorno, bot, attente} = S.d.analyse;
+  const etat = attente?.etat ?? '';
+  const attend = etat === 'waiting';
+  const but = 'The bot runs its review pass in its own conversation and leaves the analysis here.';
+  const manque = 'No bot assigned: analyses are off. Pick the bot that prepares them.';
+  // Only the three endings say where the ask stands: a new analysis ends the wait without a word.
+  const mot = {
+    waiting: [`Waiting for ${attente?.name}…`, `${ecoule(attente?.since)}. The bot works in its own conversation; the analysis appears here when it lands.`],
+    answered: [`${attente?.name} answered without writing an analysis for this PR.`, 'It only analyzes the PRs where your review is requested, not already analyzed or holding a pending review, at most 5 per pass.'],
+    timeout: [`${attente?.name} has not finished.`, 'Its pass can take twenty minutes or more: the analysis appears here when it lands.'],
+  }[etat];
+  // Never disabled: the keyboard would lose its place while the bot works.
+  const lance = bot && bouton([icone(attend ? 'loader-circle' : adorno ? 'refresh-cw' : 'sparkles', 14, attend ? 'tourne' : ''), attend ? 'Analyzing…' : adorno ? 'Analyze again' : 'Analyze'], () => attend || analyser(true), {style: adorno ? '' : 'werk-btn-primary', disabled: false, 'aria-disabled': String(attend), 'data-action': 'analyser', 'data-cle': 'analyser'});
+  const conversation = bouton("Open the bot's conversation", () => void ouvrirFilBot(), {style: 'werk-btn-ghost', disabled: false, 'data-cle': 'fil-bot'});
+  if (!adorno) return h('div', {class: 'vide'}, icone('sparkles', 20), h('b', null, mot ? mot[0] : 'No analysis for this PR yet'), h('p', null, mot ? mot[1] : bot ? but : manque), lance, mot && conversation);
   const constat = p => h('li', {class: 'bulle'}, h('div', {class: 'row'}, h('b', null, simple(p.title)), badge(p.blocking ? 'Blocking' : 'Non-blocking', p.blocking ? 'bad' : '')), h('p', null, simple(p.detail)), p.file && lien(p.lien, repere(`${p.file}${p.line ? `:${p.line}` : ''}`)));
   return h('div', {class: 'lecture analyse'},
-    h('div', {class: 'bandeau'}, h('div', {class: 'grow'}, h('p', null, c ? `Analysis done ${quand(c.at)}${c.coupe ? ', on part of the diff only (PR too large)' : ''}.` : but), old && h('p', {class: 'neuf'}, 'The PR has new commits since this analysis.'), erreur), lance),
-    c && partie('Product view', h('p', null, simple(c.produit.resume)), c.produit.changements.length > 0 && liste(c.produit.changements), h('p', null, h('b', null, 'Impact: '), simple(c.produit.impact))),
-    c && partie('Technical view', h('p', null, simple(c.technique.resume)), h('ol', {class: 'etapes'}, c.technique.etapes.map(etape))),
-    c && c.technique.attention.length > 0 && partie('Review closely', liste(c.technique.attention)),
-    a.adorno && partie("Adorno's analysis", h('p', {class: 'muted'}, `Done ${quand(a.adorno.at)}${a.adorno.aJour ? '' : ', on an older commit'}.`),
-      h('p', null, h('b', null, 'Context: '), simple(a.adorno.context)), h('p', null, h('b', null, 'Goal: '), simple(a.adorno.goal)),
-      a.adorno.points.length > 0 && h('details', null, h('summary', {class: 'pli', 'data-cle': 'constats'}, icone('chevron-right', 12), s(a.adorno.points.length, 'finding kept', 'findings kept')), h('ul', {class: 'constats'}, a.adorno.points.map(constat)))));
+    h('div', {class: 'bandeau'}, h('div', {class: 'grow'}, mot && h('p', {class: 'neuf'}, mot[0]), mot && h('p', null, mot[1]), !bot && h('p', null, manque)), mot && conversation, lance),
+    h('section', {class: 'partie'}, h('h3', null, "Adorno's analysis"), h('p', {class: 'muted'}, `Done ${quand(adorno.at)}${adorno.aJour ? '' : ', on an older commit'}.`),
+      h('p', null, h('b', null, 'Context: '), simple(adorno.context)), h('p', null, h('b', null, 'Goal: '), simple(adorno.goal)),
+      adorno.points.length > 0 && h('details', null, h('summary', {class: 'pli', 'data-cle': 'constats'}, icone('chevron-right', 12), s(adorno.points.length, 'finding kept', 'findings kept')), h('ul', {class: 'constats'}, adorno.points.map(constat)))));
 }
 
 // --- Comments tab ---------------------------------------------------------------------------------------------------
@@ -1159,6 +1217,12 @@ window.addEventListener('pagehide', () => void sauver());
 $('detail').append(h('div', {class: 'werk-empty', style: 'height:60vh'}, 'Pick a review from the list.'));
 dessinerListe();
 void chargerGens({});
+rpc('bots')
+  .then(b => {
+    S.bots = b;
+    suivreBot();
+  })
+  .catch(() => {});
 rpc('liste', {cache: true}).then(({prs, moi, vue}) => {
   S.prs = prs;
   S.moi = moi;

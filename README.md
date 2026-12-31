@@ -9,7 +9,7 @@ A mod is a folder with a `mod.json` and a `host.ts`. There is nothing to build o
 | Mod | What it does |
 | --- | --- |
 | [adorno](mods/adorno) | Follow the runs of [adorno](https://github.com/nicolasmondain/adorno), what they cost and what it remembers. |
-| [GitHub reviews](mods/github-reviews) | Read, check and send the pull request reviews you give. |
+| [GitHub automatic reviews](mods/github-reviews) | The reviews you give, prepared by the bot you assign: read, check and send. |
 | [Notion Dev](mods/notion-dev-sync) | Give each Notion task assigned to you a project, and open a project's tasks from its board. |
 | [Terminals](mods/terminals) | Interactive terminals in the right panel, opened in the folder of the current thread. |
 | [Finished conversations](mods/finished-conversations) | A banner above the message box when a conversation no longer waits for anything. |

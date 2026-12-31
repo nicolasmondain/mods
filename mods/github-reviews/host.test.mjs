@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {EventEmitter, once} from 'node:events';
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import test, {after} from 'node:test';
@@ -41,12 +41,16 @@ const questions = word => readFileSync(join(home, 'gh.log'), 'utf8').split('\n')
 
 const {default: mod} = await import('./host.ts');
 
-/** Starts the mod. With the `store` of another start: n8n Werk was closed, then opened again. */
-function demarrer(store = new Map()) {
+/** The bots of n8n Werk, as it gives them to a mod. */
+const BOT = {id: 'b1', name: 'PR: Reviews to give', job: 'Prepares the reviews I must give.', threadId: 'fil-bot', workspaceId: 'app'};
+const AUTRE_BOT = {id: 'b2', name: 'Daily triage', job: 'Ranks my day.', threadId: 'fil-bot-2', workspaceId: 'app'};
+
+/** Starts the mod. With the `store` of another start: n8n Werk was closed, then opened again. `mesBots`: the bots it holds. */
+function demarrer(store = new Map(), mesBots = []) {
   const rpc = {};
   const bus = new EventEmitter();
   const fils = store.fils ??= []; // Werk keeps the threads of a mod
-  const app = {ouverts: [], outils: {}};
+  const app = {ouverts: [], outils: {}, livraisons: [], enCours: new Set(), refuse: false};
   mod.onStart({
     storage: {get: k => store.get(k), set: (k, v) => void store.set(k, structuredClone(v)), delete: k => void store.delete(k), all: () => Object.fromEntries(store)},
     rpc: {handle: (name, fn) => (rpc[name] = fn)},
@@ -55,13 +59,21 @@ function demarrer(store = new Map()) {
     threads: {
       listMine: key => fils.filter(f => !key || f.groupKey === key),
       create: async f => (fils.push({id: `fil-${fils.length + 1}`, ...f}), fils.at(-1)),
+      running: threadId => app.enCours.has(threadId),
     },
+    bots: {
+      all: () => mesBots,
+      get: id => mesBots.find(b => b.id === id),
+      // A message handed to the bot's own conversation. null: n8n Werk refused it.
+      deliver: (threadId, message) => (app.refuse ? null : (app.livraisons.push({threadId, text: message.text}), 'm-1')),
+    },
+    onTurnFinished: fn => (app.tourFini = fn),
     extendThreadPrompt: fn => (app.contexte = threadId => fn({threadId})),
     tools: {register: t => (app.outils[t.name] = t)},
     emit: name => bus.emit(name),
     log: {info() {}, warn() {}, error() {}},
   });
-  return Object.assign(app, {rpc, store, fils, attendre: name => once(bus, name)});
+  return Object.assign(app, {rpc, store, fils, arreter: () => mod.onStop(), attendre: name => once(bus, name)});
 }
 
 /** `demande`: the review GitHub still expects from me, null once it is sent. */
@@ -97,6 +109,49 @@ test('the mark is the icon of the mod: a file of the mod, under 64 KB, in the co
   assert.ok(svg.length < 64 * 1024, `github.svg is ${svg.length} bytes`);
   // every fill of the file is the theme's: one path painted black would draw in black in the dark theme
   assert.deepEqual([...svg.toString().matchAll(/fill\s*[:=]\s*["']?([^"';>\s]+)/g)].map(m => m[1]), ['currentColor']);
+});
+
+test('the rail page, the page title and the manifest say GitHub: automatic reviews', () => {
+  assert.equal(demarrer().page.title, 'GitHub: automatic reviews');
+  const manifest = JSON.parse(readFileSync(new URL('./mod.json', import.meta.url), 'utf8'));
+  assert.deepEqual([manifest.id, manifest.name], ['github-reviews', 'GitHub: automatic reviews']);
+  assert.match(readFileSync(new URL('./page.html', import.meta.url), 'utf8'), /<title>GitHub: automatic reviews<\/title>/);
+});
+
+test('the mod asks for the permissions its bots and its threads need', () => {
+  const {permissions} = JSON.parse(readFileSync(new URL('./mod.json', import.meta.url), 'utf8'));
+  for (const p of ['bots.read', 'ui.slots', 'threads.create', 'threads.prompt', 'agent.tools']) assert.ok(permissions.includes(p), p);
+});
+
+test('the bot I pick is stored by the mod, and is still there after a restart', async () => {
+  const app = demarrer(new Map(), [BOT, AUTRE_BOT]);
+  const lu = await app.rpc.bots({});
+  assert.deepEqual(lu, {ok: true, bots: [{id: 'b1', name: 'PR: Reviews to give'}, {id: 'b2', name: 'Daily triage'}], choisi: null});
+  assert.equal((await app.rpc.bots({id: 'b1'})).choisi, 'b1');
+  assert.equal(app.store.get('bot'), 'b1'); // the id alone: the name is read from n8n Werk each time
+  assert.equal((await demarrer(app.store, [BOT, AUTRE_BOT]).rpc.bots({})).choisi, 'b1'); // n8n Werk closed, then opened again
+  assert.equal((await app.rpc.bots({id: ''})).choisi, null);
+  assert.equal(app.store.has('bot'), false);
+});
+
+test('a bot deleted from n8n Werk reads as no bot', async () => {
+  const app = demarrer(new Map(), [BOT]);
+  await app.rpc.bots({id: 'b1'});
+  const lu = await demarrer(app.store, []).rpc.bots({});
+  assert.deepEqual([lu.bots, lu.choisi], [[], null]);
+  assert.equal(app.store.has('bot'), false);
+});
+
+test('the picker, the list, the PR, the drafts and the send work with no bot assigned', async () => {
+  github(ouverte(2), ...envoi('COMMENT'), RECHERCHE);
+  const app = demarrer();
+  assert.deepEqual(await app.rpc.bots({}), {ok: true, bots: [], choisi: null});
+  assert.deepEqual(await numeros(app.rpc.liste({})), [3, 2]);
+  const cible = {repo: 'acme/app', number: 2};
+  const lue = await app.rpc.pr(cible);
+  assert.ok(lue.ok, lue.erreur);
+  assert.ok((await app.rpc.brouillon({...cible, final: 'My words.'})).ok);
+  assert.ok((await envoyer(app, 'COMMENT')).envoyee);
 });
 
 test('a review is ready to send when it waits on GitHub or when the bot prepared it', async () => {
@@ -724,20 +779,29 @@ test('two PRs keep their own thread and context, and a repo with no clone here g
   }
 });
 
-test('the analysis of the mod tells the agent why, how and what to review closely', async () => {
-  const produit = {resume: 'Search is faster.', changements: ['It was slow.'], impact: 'Everyone who searches.'};
-  const technique = {resume: 'It reads an index.', etapes: [], attention: ['The index can be stale.']};
-  const analyseDe = headSha => ({produit, technique, headSha, at: Date.now(), coupe: false});
+test('the analysis the bot wrote tells the agent why and what it found', async () => {
+  const analyseDe = (headSha, analyzedAt) => ({
+    repo: 'acme/app', number: 94, headSha, analyzedAt, summary: {context: 'Search is faster.', goal: 'It reads an index.'},
+    findings: [{status: 'kept', blocking: false, title: 'The index can be stale', detail: 'Rebuild it.', file: 'a.ts', line: 2}, {status: 'dropped', title: 'Wrong finding'}],
+  });
+  ecrire('.adorno/runs/review-requested-20260110T000000-1-1/pr-94/analysis.json', analyseDe('abc', '2026-01-10T00:00:00Z'));
   github({si: ['pullRequest(number:$num)'], data: {repository: {pullRequest: {...pr(94), body: 'The description.', state: 'OPEN'}}}});
-  const app = demarrer(new Map([['analyse:acme/app#94', analyseDe('abc')]]));
+  const app = demarrer();
   assert.ok((await app.rpc.discuter({repo: 'acme/app', number: 94})).ok);
   const contexte = app.contexte('fil-1');
-  for (const mot of ['Product: Search is faster. Impact: Everyone who searches.', 'How: It reads an index.', 'Review closely: The index can be stale.']) assert.ok(contexte.includes(mot), mot);
-  for (const mot of ['older commit', 'No summary yet', 'The description.']) assert.ok(!contexte.includes(mot), mot);
-  assert.deepEqual((await lireTout(app)).claude, {upToDate: true, partialDiff: false, product: produit, technical: technique});
-  app.store.set('analyse:acme/app#94', analyseDe('old'));
-  assert.ok(app.contexte('fil-1').includes('Everyone who searches. (analysis of an older commit)'));
-  assert.equal((await lireTout(app)).claude.upToDate, false);
+  for (const mot of ['Why: Search is faster. It reads an index.', 'Risk (non-blocking): The index can be stale [a.ts:2]', 'Description: The description.']) assert.ok(contexte.includes(mot), mot);
+  for (const mot of ['older commit', 'No summary yet', 'Product:', 'How:', 'Review closely', 'Wrong finding']) assert.ok(!contexte.includes(mot), mot);
+  const lu = await lireTout(app);
+  assert.deepEqual(Object.keys(lu).sort(), ['adorno', 'appels', 'myReview', 'pr']); // nothing the mod ran itself
+  assert.deepEqual([lu.adorno.upToDate, lu.adorno.context, lu.adorno.goal], [true, 'Search is faster.', 'It reads an index.']);
+  ecrire('.adorno/runs/review-requested-20260111T000000-1-1/pr-94/analysis.json', analyseDe('old', '2026-01-11T00:00:00Z'));
+  assert.ok(app.contexte('fil-1').includes('It reads an index. (analysis of an older commit)'));
+  assert.equal((await lireTout(app)).adorno.upToDate, false);
+});
+
+test('the analyses the mod ran itself are deleted from its storage at start', () => {
+  const app = demarrer(new Map([['analyse:acme/app#94', {produit: {resume: 'Old.'}, headSha: 'abc', at: Date.now()}]]));
+  assert.equal(app.store.has('analyse:acme/app#94'), false);
 });
 
 test('after GitHub fails, the button works again, and the tool returns the error', async () => {
@@ -859,6 +923,133 @@ test('a request that changed on GitHub is read again with the list and with the 
   };
   assert.deepEqual(await lire(parNom('me')), [[true, null], [true, null]]);
   assert.deepEqual(await lire(parEquipe('squad-data', 'Squad data')), [[false, DATA], [false, DATA]]);
+});
+
+// --- Analyze asks the bot -----------------------------------------------------------------------------------------
+
+/** The Analysis tab asking the assigned bot to analyze a PR. */
+const demander = (app, number, head = 'abc') => app.rpc.analyse({repo: 'acme/app', number, head, lancer: true});
+const etat = async (app, number, head = 'abc') => (await app.rpc.analyse({repo: 'acme/app', number, head})).analyse;
+/** The message the mod sends: the PR it names, and the one thing it asks for. */
+const MESSAGE = (number, head) => `Analyze the pull request acme/app#${number} (https://github.com/acme/app/pull/${number}) at commit ${head} now: run your review pass and prepare its analysis and the draft comments for my review.`;
+
+test('Analyze is refused while no bot is assigned', async () => {
+  const app = demarrer();
+  const r = await demander(app, 201);
+  assert.deepEqual([r.ok, r.erreur], [false, 'Assign a bot to the page first.']);
+  assert.deepEqual(app.livraisons, []);
+});
+
+test('Analyze sends one message into the conversation of the bot, and nothing to GitHub', async () => {
+  github(RECHERCHE);
+  const app = demarrer(new Map(), [BOT]);
+  await app.rpc.liste({});
+  await app.rpc.bots({id: 'b1'});
+  const avant = questions('');
+  const r = await demander(app, 201, 'deadbeef');
+  assert.ok(r.ok, r.erreur);
+  assert.deepEqual(app.livraisons, [{threadId: BOT.threadId, text: MESSAGE(201, 'deadbeef')}]);
+  assert.equal(questions(''), avant); // the diff, the PR: nothing goes to GitHub
+  assert.deepEqual(r.analyse.bot, {id: 'b1', name: BOT.name});
+  assert.deepEqual([r.analyse.attente.name, r.analyse.attente.etat], [BOT.name, 'waiting']);
+  assert.equal(typeof r.analyse.attente.since, 'number');
+  app.arreter();
+});
+
+test('a PR waits for one ask: Analyze is refused while the bot works on it', async () => {
+  const app = demarrer(new Map(), [BOT]);
+  await app.rpc.bots({id: 'b1'});
+  assert.ok((await demander(app, 202)).ok);
+  const r = await demander(app, 202);
+  assert.deepEqual([r.ok, r.erreur], [false, 'This PR is already waiting for the bot.']);
+  assert.equal(app.livraisons.length, 1);
+  app.arreter();
+});
+
+test('Analyze is refused while the bot is busy in its conversation', async () => {
+  const app = demarrer(new Map(), [BOT]);
+  await app.rpc.bots({id: 'b1'});
+  app.enCours.add(BOT.threadId);
+  const r = await demander(app, 203);
+  assert.deepEqual([r.ok, r.erreur], [false, 'PR: Reviews to give is busy. Wait for it to answer, then ask again.']);
+  assert.deepEqual(app.livraisons, []);
+});
+
+test('a message the bot refuses leaves no wait behind', async () => {
+  const app = demarrer(new Map(), [BOT]);
+  await app.rpc.bots({id: 'b1'});
+  app.refuse = true;
+  const r = await demander(app, 204);
+  assert.deepEqual([r.ok, r.erreur], [false, 'The bot refused the message.']);
+  assert.equal((await etat(app, 204)).attente, null);
+});
+
+test('the wait ends when the bot leaves a newer analysis of the PR, at the commit it named', async t => {
+  const app = demarrer(new Map(), [BOT]);
+  await app.rpc.bots({id: 'b1'});
+  t.mock.timers.enable({apis: ['Date', 'setInterval'], now: Date.parse('2026-02-01T10:00:00Z')});
+  assert.ok((await demander(app, 205)).ok);
+  assert.equal((await etat(app, 205)).attente.etat, 'waiting');
+  // Another commit: the analysis is not the one the message asked for.
+  ecrire('.adorno/runs/review-requested-20260201T101000-1-1/pr-205/analysis.json', {repo: 'acme/app', number: 205, headSha: 'autre', analyzedAt: '2026-02-01T10:10:00Z'});
+  t.mock.timers.tick(3000);
+  assert.equal((await etat(app, 205)).attente.etat, 'waiting');
+  ecrire('.adorno/runs/review-requested-20260201T102000-1-1/pr-205/analysis.json', {repo: 'acme/app', number: 205, headSha: 'abc', analyzedAt: '2026-02-01T10:20:00Z'});
+  t.mock.timers.tick(3000);
+  const lu = await etat(app, 205);
+  assert.deepEqual([lu.attente, lu.adorno.at, lu.adorno.aJour], [null, '2026-02-01T10:20:00Z', true]);
+});
+
+test("the wait ends when the bot's turn ends with no new analysis", async () => {
+  const app = demarrer(new Map(), [BOT]);
+  await app.rpc.bots({id: 'b1'});
+  assert.ok((await demander(app, 206)).ok);
+  await app.tourFini('un-autre-fil'); // a turn somewhere else says nothing about this PR
+  assert.equal((await etat(app, 206)).attente.etat, 'waiting');
+  await app.tourFini(BOT.threadId);
+  const lu = await etat(app, 206);
+  assert.deepEqual([lu.attente.etat, lu.attente.name, lu.adorno], ['answered', BOT.name, null]);
+});
+
+test('the wait ends after 25 minutes with the bot not finished', async t => {
+  const app = demarrer(new Map(), [BOT]);
+  await app.rpc.bots({id: 'b1'});
+  const now = Date.parse('2026-02-02T10:00:00Z');
+  t.mock.timers.enable({apis: ['Date', 'setInterval'], now});
+  assert.ok((await demander(app, 207)).ok);
+  t.mock.timers.setTime(now + 24 * 60_000);
+  assert.equal((await etat(app, 207)).attente.etat, 'waiting');
+  t.mock.timers.tick(60_000);
+  assert.equal((await etat(app, 207)).attente.etat, 'timeout');
+});
+
+test('a second analysis written in the same folder is read again', async () => {
+  const file = join(home, '.adorno/runs/review-requested-20260112T000000-1-1/pr-210/analysis.json');
+  const ecrireLa = (analyzedAt, seconde) => {
+    ecrire('.adorno/runs/review-requested-20260112T000000-1-1/pr-210/analysis.json', {repo: 'acme/app', number: 210, headSha: 'abc', analyzedAt});
+    utimesSync(file, new Date(), new Date(Date.now() + seconde * 1000));
+  };
+  ecrireLa('2026-01-12T00:00:00Z', 0);
+  const app = demarrer();
+  assert.equal((await etat(app, 210)).adorno.at, '2026-01-12T00:00:00Z');
+  ecrireLa('2026-01-12T01:00:00Z', 1);
+  assert.equal((await etat(app, 210)).adorno.at, '2026-01-12T01:00:00Z');
+});
+
+test("the Analysis tab has the bot's analysis and nothing the mod ran itself", async () => {
+  const app = demarrer(new Map(), [BOT]);
+  await app.rpc.bots({id: 'b1'});
+  const a = await etat(app, 208);
+  assert.deepEqual(Object.keys(a).sort(), ['adorno', 'attente', 'bot']);
+  assert.deepEqual([a.adorno, a.attente, a.bot], [null, null, {id: 'b1', name: BOT.name}]);
+});
+
+test("the conversation of the bot opens from the Analysis tab", async () => {
+  const app = demarrer(new Map(), [BOT]);
+  await app.rpc.bots({id: 'b1'});
+  assert.ok((await app.rpc.filBot({})).ok);
+  assert.deepEqual(app.ouverts, [BOT.threadId]);
+  assert.deepEqual(await demarrer().rpc.filBot({}), {ok: false, erreur: 'Assign a bot to the page first.'});
 });
 
 test('a list saved before the requests were read still opens', async () => {
