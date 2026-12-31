@@ -86,3 +86,5 @@ node --test
 ```
 
 The GitHub mark belongs to GitHub, Inc.
+
+<img src="screenshot.png" width="520" alt="The GitHub: automatic reviews page in n8n Werk: the bot picker set to PR: Reviews to give, one PR open on its Analysis tab, with the Analyze button">
